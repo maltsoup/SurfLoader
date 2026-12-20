@@ -7,8 +7,9 @@ The manager app is a **fork of
 [`revenge-mod/revenge-manager`](https://github.com/revenge-mod/revenge-manager)**
 (v1.3.2, Open Software License 3.0; see `manager/LICENSE`), adapted from a
 Discord/Revenge manager into a one-tap SurfLoader manager. It keeps Revenge
-Manager's Compose/Voyager/Koin UI, installer step view, settings, log viewer,
-Shizuku support, and WorkManager update checker.
+Manager's Compose/Voyager/Koin UI (including the Home layout and repository
+commit feed), installer step view, settings, log viewer, Shizuku support, and
+WorkManager update checker.
 
 One-tap flow (Home → **Install / Update**):
 
@@ -24,8 +25,8 @@ One-tap flow (Home → **Install / Update**):
 4. Sign with the persistent on-device RSA key (v1 + v2 + v3), verify the
    output, and hand it to `PackageInstaller` (or Shizuku).
 
-Manual **Import stock APK** and **Import mod (.so)** remain available on Home
-as offline/fallback paths. The stock APK cache is private to the manager and
+Manual **Import stock APK** and **Import mod (.so)** remain available under
+**Settings → Stock APK & Mods** as offline/fallback paths. The stock APK cache is private to the manager and
 never uploaded.
 
 The repository ships **no game code or assets**. Use only APKs you legally
@@ -120,20 +121,21 @@ Environment overrides: `ANDROID_HOME` (default `/config/android-sdk`),
 Install `dist/surfloader-manager.apk`, allow "Install unknown apps" for
 SurfLoader Manager when prompted, then open the app:
 
-1. **Home** shows the installed companion version, the latest stock Subway
-   Surfers version resolved from APKPure, and stock-cache status.
+1. **Home** mirrors Revenge Manager's Home layout: app icon, current/latest
+   version, the one-tap Install / Update button, Launch / Info / Uninstall
+   actions, and the scrollable commit feed for this repository.
 2. **Install / Update** opens the installer step screen
    (Download → Patching → Installing) and runs resolve → download/cache →
    stage loader/bootstrap/mods → patch manifest/repack → sign → verify →
    install. Retry/cancel/log export are available from the same screen.
-3. **Import stock APK** (Home → Stock APK) accepts a universal or arm64-v8a
+3. **Import stock APK** (Settings → Stock APK & Mods) accepts a universal or arm64-v8a
    stock Subway Surfers APK for offline use; **Clear cache** drops the cached
    stock APK.
-4. **Mods** (Home → Mods) shows bundled mods (`libslmod_demo.so`) and lets you
+4. **Mods** (Settings → Stock APK & Mods) shows bundled mods (`libslmod_demo.so`) and lets you
    import extra arm64 `.so` mods, stored under `<files>/mods/` and packaged as
    `lib/arm64-v8a/libslmod_<name>.so`. Imported names that conflict with a
    bundled mod are rejected at patch time.
-5. **Settings** covers appearance/theme, update-check interval, install method
+5. **Settings** covers Stock APK & Mods imports, appearance/theme, update-check interval, install method
    (PackageManager or Shizuku), log options, and (after 10 taps on About's
    version) developer options such as the patched package name and downgrade
    toggle.

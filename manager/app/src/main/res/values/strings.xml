@@ -11,6 +11,7 @@
     <string name="msg_five_left">5 more taps</string>
     <string name="msg_two_left">2 more taps</string>
     <string name="msg_loading">Loading…</string>
+    <string name="msg_load_fail">Failed to load commits</string>
     <string name="msg_downgrade">Downgrade</string>
     <string name="msg_downgrade_disallowed">Cannot downgrade, try uninstalling first</string>
     <string name="msg_unlocked">You are now a developer</string>
@@ -21,9 +22,9 @@
     <string name="msg_copied">Copied to clipboard</string>
     <string name="msg_allow_install_unknown_sources">Allow "Install unknown apps" for SurfLoader Manager, then try again.</string>
 
-    <string name="msg_latest_check_failed">Could not check the latest Subway Surfers version: %1$s.</string>
+    <string name="msg_latest_check_failed">Could not check latest version: %1$s</string>
     <string name="msg_using_cached_stock">Using cached stock %1$s.</string>
-    <string name="msg_import_stock_hint">Import a stock APK manually below to continue offline.</string>
+    <string name="msg_import_stock_hint">Import a stock APK manually from Settings → Stock APK &amp; Mods to continue offline.</string>
     <string name="msg_importing_stock">Importing stock APK…</string>
     <string name="msg_stock_imported">Stock APK imported: Subway Surfers %1$s (%2$s).</string>
     <string name="msg_stock_imported_toast">Stock APK imported</string>
@@ -103,6 +104,7 @@
 
     <string name="title_installer">Installer</string>
     <string name="title_home">Home</string>
+    <string name="title_imports">Stock APK &amp; Mods</string>
     <string name="title_settings">Settings</string>
     <string name="title_update">Update available!</string>
     <string name="title_about">About</string>
@@ -126,6 +128,7 @@
     <string name="duration_daily">Daily</string>
     <string name="duration_weekly">Weekly</string>
 
+    <string name="settings_imports_description">Manually import stock APKs and mods (.so)</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_appearance_description">Change the look and feel of the app</string>
     <string name="settings_dynamic_color">Dynamic color</string>

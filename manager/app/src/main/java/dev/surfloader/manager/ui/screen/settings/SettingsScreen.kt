@@ -8,6 +8,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
@@ -31,6 +32,7 @@ import dev.surfloader.manager.R
 import dev.surfloader.manager.domain.manager.PreferenceManager
 import dev.surfloader.manager.ui.components.settings.SettingsCategory
 import dev.surfloader.manager.ui.screen.about.AboutScreen
+import dev.surfloader.manager.ui.screen.imports.ImportsScreen
 import dev.surfloader.manager.utils.DimenUtils
 import org.koin.androidx.compose.get
 
@@ -53,6 +55,13 @@ class SettingsScreen : Screen {
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = DimenUtils.navBarPadding)
             ) {
+                SettingsCategory(
+                    icon = Icons.Outlined.FolderOpen,
+                    text = stringResource(R.string.title_imports),
+                    subtext = stringResource(R.string.settings_imports_description),
+                    destination = ::ImportsScreen
+                )
+
                 SettingsCategory(
                     icon = Icons.Outlined.Palette,
                     text = stringResource(R.string.settings_appearance),

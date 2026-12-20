@@ -245,11 +245,12 @@ cached stock APK resets the recorded patched version metadata.
 and notifies through `UpdateBroadcastReceiver` if the advertised version is
 newer than the installed companion package.
 
-Home (`HomeScreen` / `HomeViewModel`) shows installed companion version,
-latest stock version (or cached fallback), cached stock status, Import / Update
-button, and Import stock APK / Import mod (.so) fallbacks. Debug builds expose
-logs from `InstallerScreen`. Developer settings allow changing the patched
-package name and allowing downgrades.
+Home (`HomeScreen` / `HomeViewModel`) mirrors upstream Revenge Manager: icon,
+app name, installed/latest version, Install/Update button, Launch/Info/Uninstall
+actions, and the SurfLoader GitHub commit feed. Manual Import stock APK / Import
+mod (.so) fallbacks live under Settings → Stock APK & Mods (`ImportsScreen` /
+`ImportsViewModel`). Debug builds expose logs from `InstallerScreen`. Developer
+settings allow changing the patched package name and allowing downgrades.
 
 ## 7. Vendored Dobby
 
