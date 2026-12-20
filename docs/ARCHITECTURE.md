@@ -21,6 +21,8 @@ Android starts process for com.kiloo.subwaysurf.surfloader
   │             │    (on the main thread, before the game activity starts)
   │             └─ sl::start_loader(): promotes Context to a GlobalRef,
   │                  spawns a detached thread, attaches it to the JVM
+  │                  (on that thread: mod load, then ui::install and
+  │                   unity_ui::install)
   │
   ├─ (game) Application / Unity activity starts; libunity.so / libil2cpp.so map
   │
@@ -35,9 +37,10 @@ Android starts process for com.kiloo.subwaysurf.surfloader
        ├─ dlopen()s <data>/surfloader/mods/*.so (external mods, if enabled)
        ├─ for each mod: dlsym("sl_mod_entry"), validate descriptor/ABI,
        │    call descriptor->init(host_api())
-       └─ ui::install(): ensures the ModsOverlay is attached; on activity
-            resume the bootstrap Java code adds the MODS button above
-            Unity's content view
+       └─ ui::install(): ensures the ModsOverlay activity tracker exists
+          └─ unity_ui::install(): waits for IL2CPP metadata, then hooks the
+               main-menu slice lifecycle and the game's SimpleButton.Clicked
+               to clone the MODS button onto the home screen only
 ```
 
 The bootstrap provider is inserted as the **first child of `<application>`**,
@@ -157,10 +160,20 @@ Sources are under `native/src/`:
 - `jni_entry.cpp` — `JNI_OnLoad`, the bootstrap `start` entry point, and
   `ModsOverlay.nativeListMods()` (returns a snapshot of loaded mods).
 - `ui.cpp` / `ui.h` — caches the bootstrap `ModsOverlay` class and calls its
-  static `install(Context)`; Java registers `ActivityLifecycleCallbacks` and
-  adds a custom-drawn button to `android.R.id.content` on activity resume.
-  Tapping the button opens a panel listing the loaded mods. No game classes or
-  resources are referenced; only Android framework views.
+  static `install(Context)`; Java tracks the resumed activity and shows the
+  mods dialog from `showPanel()`. `ui::show_panel()` is called from the Unity
+  main thread when the native MODS button is tapped.
+- `unity_ui.cpp` / `unity_ui.h` — thin IL2CPP bridge built on the public
+  `il2cpp_*` exports resolved from the mapped `libil2cpp.so`. It hooks the
+  main-menu slice lifecycle (`ViewFullyShown` / `OnDestroy`) and
+  `SimpleButton.Clicked` with Dobby. When the home screen is fully shown it
+  finds the game's Missions bottom-bar `SimpleButton` via
+  `Object.FindObjectsOfType`, clones it with `Object.Instantiate`, parents the
+  clone at the top-right above the bottom bar, clears the cloned click
+  delegate, relabels it `MODS`, and intercepts clicks to open the mods dialog.
+  Because the clone lives under the home-screen slice hierarchy it is fixed
+  in place and hidden automatically on other screens. All IL2CPP calls are
+  guarded and logged.
 - `loader.cpp` — loader thread, game-library wait, embedded/external mod scan,
   descriptor validation, init invocation.
 - `api.cpp` / `api.h` — `sl_api` host table exposed to mods.
@@ -357,8 +370,10 @@ into `build/generated/loaderAssets`: `bootstrap.dex`,
 - `tests/test_axml.py` — parse/round-trip/determinism on real aapt2 manifest
   fixture, typed values/CDATA, malformed inputs.
 - `tests/test_artifacts.py` — bootstrap DEX is valid DEX 037 and contains
-  `ModsOverlay`/`ModsButton`/`nativeListMods`; `libsurfloader.so` exports the
-  bootstrap and overlay JNI entry points.
+  `ModsOverlay`/`nativeListMods`/`showPanel`; `libsurfloader.so` exports the
+  bootstrap and overlay JNI entry points and embeds the IL2CPP UI bridge
+  symbols/strings (`MainMenuSlice`, `SimpleButton`, `ViewFullyShown`,
+  `SurfLoaderModsButton`).
 - `tests/test_manifest.py` — provider insertion/order/attributes,
   `extractNativeLibs`, rename of relative components, permissions and
   references, authorities, taskAffinity/process, `<queries>`,

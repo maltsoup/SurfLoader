@@ -31,9 +31,11 @@ Do not call `System.load*` or game Java methods that depend on the activity
 having started yet — wait for or hook native entry points instead.
 
 Every loaded mod (with its descriptor `name`, `version`, `author`, and whether
-`init` returned `0`) is listed in the in-game **MODS** panel. The panel is an
-Android view overlay drawn in the game's yellow/orange/black home-screen style;
-it does not touch Unity's UI hierarchy.
+`init` returned `0`) is listed in the in-game **MODS** panel, which opens from
+a native **MODS** button cloned from the game's own bottom-bar button on the
+home screen. The panel itself is an Android dark dialog in the game's
+yellow/orange/black style; it does not modify Unity's UI hierarchy beyond
+adding that cloned button.
 
 ## Minimal mod
 

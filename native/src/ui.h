@@ -10,9 +10,14 @@ namespace ui {
 // so FindClass() uses the app class loader.
 void init(JNIEnv* env);
 
-// Registers the in-game mods overlay. Safe to call from any thread; the Java
-// side marshals to the main looper and is idempotent.
+// Registers activity lifecycle tracking used by the mod panel. Safe to call
+// from any thread; the Java side marshals to the main looper and is
+// idempotent.
 void install(JNIEnv* env, jobject context);
+
+// Opens the SurfLoader mod-list panel. Can be called from any thread; the Java
+// side posts the dialog to the Android main thread.
+void show_panel();
 
 }  // namespace ui
 }  // namespace sl

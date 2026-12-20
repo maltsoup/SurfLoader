@@ -19,6 +19,7 @@
 #include "log.h"
 #include "modules.h"
 #include "ui.h"
+#include "unity_ui.h"
 
 namespace sl {
 namespace {
@@ -221,9 +222,12 @@ void run_loader(JNIEnv* env, jobject context) {
     }
     log_write(SL_LOG_INFO, "loader", "startup complete: %zu/%zu mod(s) initialized", initialized, total);
 
-    // Offer the in-game mods button. The Java side marshals to the main
-    // thread, registers activity lifecycle callbacks, and is idempotent.
+    // Offer the in-game mods panel. The Java side registers activity
+    // lifecycle callbacks and is idempotent. The visible MODS button is a
+    // real game SimpleButton cloned by the IL2CPP bridge once the main menu
+    // is shown, so it only exists on the home screen.
     ui::install(env, context);
+    unity_ui::install();
 }
 
 }  // namespace

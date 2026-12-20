@@ -38,6 +38,7 @@ add_library(surfloader SHARED
   src/modules.cpp
   src/pattern.cpp
   src/ui.cpp
+  src/unity_ui.cpp
 )
 
 target_include_directories(surfloader PRIVATE

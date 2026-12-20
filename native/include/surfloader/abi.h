@@ -18,7 +18,7 @@ extern "C" {
 
 #define SL_ABI_VERSION 1u
 #define SL_MOD_ENTRY_SYMBOL "sl_mod_entry"
-#define SL_VERSION "0.1.6"
+#define SL_VERSION "0.1.7"
 
 #if defined(__GNUC__) || defined(__clang__)
 #define SL_EXPORT __attribute__((visibility("default")))

@@ -2,6 +2,7 @@
 
 #include <android/log.h>
 
+#include "jvm.h"
 #include "log.h"
 #include "surfloader/abi.h"
 
@@ -11,6 +12,7 @@ namespace {
 
 jclass g_overlay_class = nullptr;
 jmethodID g_install_method = nullptr;
+jmethodID g_show_method = nullptr;
 
 constexpr const char* kOverlayClass = "dev/surfloader/bootstrap/ModsOverlay";
 
@@ -30,7 +32,7 @@ void init(JNIEnv* env) {
     jclass local = env->FindClass(kOverlayClass);
     if (local == nullptr) {
         clear_exception(env, "looking up ModsOverlay");
-        log_write(SL_LOG_WARN, "ui", "bootstrap UI class %s is unavailable; no in-game button",
+        log_write(SL_LOG_WARN, "ui", "bootstrap UI class %s is unavailable; no in-game mod panel",
                   kOverlayClass);
         return;
     }
@@ -48,6 +50,12 @@ void init(JNIEnv* env) {
         clear_exception(env, "resolving ModsOverlay.install");
         log_write(SL_LOG_WARN, "ui", "ModsOverlay.install(Context) is unavailable");
     }
+
+    g_show_method = env->GetStaticMethodID(g_overlay_class, "showPanel", "()V");
+    if (g_show_method == nullptr) {
+        clear_exception(env, "resolving ModsOverlay.showPanel");
+        log_write(SL_LOG_WARN, "ui", "ModsOverlay.showPanel() is unavailable");
+    }
 }
 
 void install(JNIEnv* env, jobject context) {
@@ -55,7 +63,33 @@ void install(JNIEnv* env, jobject context) {
     if (g_overlay_class == nullptr || g_install_method == nullptr) return;
 
     env->CallStaticVoidMethod(g_overlay_class, g_install_method, context);
-    clear_exception(env, "installing the in-game mods button");
+    clear_exception(env, "installing the in-game mods panel");
+}
+
+void show_panel() {
+    if (g_overlay_class == nullptr || g_show_method == nullptr) return;
+
+    JavaVM* vm = get_java_vm();
+    if (vm == nullptr) return;
+
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    jint status = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    } else if (status != JNI_OK) {
+        return;
+    }
+    if (env == nullptr) {
+        if (attached) vm->DetachCurrentThread();
+        return;
+    }
+
+    env->CallStaticVoidMethod(g_overlay_class, g_show_method);
+    clear_exception(env, "showing the mods panel");
+
+    if (attached) vm->DetachCurrentThread();
 }
 
 }  // namespace ui

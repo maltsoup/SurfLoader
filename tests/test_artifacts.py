@@ -19,7 +19,8 @@ class ArtifactTest(unittest.TestCase):
             b"Ldev/surfloader/bootstrap/BootstrapProvider;",
             b"Ldev/surfloader/bootstrap/ModsOverlay;",
             b"nativeListMods",
-            b"ModsButton",
+            b"showPanel",
+            b"SurfLoader",
         ):
             self.assertIn(marker, dex)
 
@@ -32,6 +33,13 @@ class ArtifactTest(unittest.TestCase):
             b"Java_dev_surfloader_bootstrap_ModsOverlay_nativeListMods",
         ):
             self.assertIn(symbol, so)
+        for marker in (
+            b"MainMenuSlice",
+            b"SimpleButton",
+            b"ViewFullyShown",
+            b"SurfLoaderModsButton",
+        ):
+            self.assertIn(marker, so)
 
 
 if __name__ == "__main__":

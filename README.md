@@ -42,8 +42,11 @@ obtained.
 > desktop patcher, forked manager patcher/signing flow, and unit/integration
 > tests build and pass against synthetic APKs and a real Subway Surfers 3.73.1
 > stock APK. The patched game launches on-device after the `resources.arsc`
-> package-name fix in v0.1.5. The in-game **MODS** button/panel added in v0.1.6
-> is built and statically verified but still needs a live-device smoke test.
+> package-name fix in v0.1.5. In v0.1.6 the in-game **MODS** button/panel
+> launched on-device (the button was a custom Android overlay). v0.1.7
+> replaces it with a native Unity button cloned from the game's own bottom
+> bar, visible only on the home screen; it is built and statically verified
+> and still needs a live-device smoke test.
 > See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
 > crashes on launch, capture `adb logcat` for `SurfLoader` and the crash
@@ -55,7 +58,8 @@ obtained.
 SurfLoader/
 ├── native/                 Native loader (libsurfloader.so) + example demo mod
 │   ├── include/surfloader/abi.h   Public mod ABI v1
-│   ├── src/                JNI entry, loader thread, module/pattern/memory APIs
+│   ├── src/                JNI entry, loader thread, module/pattern/memory APIs,
+│   │                       IL2CPP home-screen UI bridge (unity_ui.cpp)
 │   ├── mods/demo_mod.cpp   Explicit example mod (EGL hook off by default)
 │   └── CMakeLists.txt
 ├── third_party/dobby/      Vendored Dobby (ARM64 inline hooking), locally patched for NDK r27
@@ -102,16 +106,23 @@ unless built with `SURFLOADER_DEMO_HOOK_EGL=ON`.
 
 ### In-game Mods button
 
-Once the loader has started, it attaches a small custom-drawn **MODS** button
-to the game's activity window (top-left by default; drag it anywhere). It is
-drawn in the game's yellow/orange/black style — a cut-corner plaque with a
-star icon and bold lettering — and sits above Unity's home screen alongside
-the game's own UI. Tapping it opens a dark, game-styled panel listing every
-mod SurfLoader loaded for this process (name, version, author, and whether
-`init` succeeded). The button/panel is implemented by the bootstrap DEX
-(`dev.surfloader.bootstrap.ModsOverlay`) with two JNI hooks in
-`libsurfloader.so`; all UI work is marshalled to the Android main thread and
-every failure is caught and logged so it can never crash the game.
+While the home screen is shown, a **MODS** button is cloned at runtime from
+one of the game's own bottom-bar `SimpleButton`s (the Missions button) and
+relabelled, so it uses the game's real artwork, font, and press animation. It
+is compiled by the native loader's IL2CPP bridge (`native/src/unity_ui.cpp`):
+the main-menu slice lifecycle is hooked, the clone is parented above the
+bottom bar at the top-right, and its click handler is replaced so it opens
+the mods panel instead of the Missions screen. Because the clone is attached
+to the home-screen slice hierarchy, it appears only on the home screen, is
+fixed in place (not draggable), and disappears during gameplay and other
+screens; no game code or assets are shipped in SurfLoader.
+
+Tapping it opens a dark, game-styled dialog listing every mod SurfLoader
+loaded for this process (name, version, author, and whether `init` succeeded).
+The dialog is implemented by the bootstrap DEX
+(`dev.surfloader.bootstrap.ModsOverlay`) and driven through JNI from the
+native bridge; all UI work is marshalled to the Android main thread and every
+failure is caught and logged so it can never crash the game.
 
 Logs go to logcat tag `SurfLoader` and `<data>/surfloader/loader.log`.
 
