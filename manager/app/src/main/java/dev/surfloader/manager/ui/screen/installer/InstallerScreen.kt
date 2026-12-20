@@ -1,8 +1,12 @@
 package dev.surfloader.manager.ui.screen.installer
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,18 +24,25 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.koin.getScreenModel
@@ -60,9 +71,51 @@ class InstallerScreen(
     @Composable
     override fun Content() {
         val nav = LocalNavigator.currentOrThrow
-        val activity = LocalContext.current as? ComponentActivity
+        val context = LocalContext.current
+        val activity = context as? ComponentActivity
+        val lifecycleOwner = LocalLifecycleOwner.current
         val viewModel: InstallerViewModel = getScreenModel {
             parametersOf(version)
+        }
+
+        // Opens "Install unknown apps" when the install step needs the user to
+        // grant REQUEST_INSTALL_PACKAGES, then resumes installation on return.
+        val installPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) {
+            viewModel.completeInstallPermissionPrompt()
+        }
+        var handledPermissionPrompt by remember {
+            mutableIntStateOf(viewModel.runner.installPermissionPrompt)
+        }
+
+        LaunchedEffect(viewModel.runner.installPermissionPrompt) {
+            val prompt = viewModel.runner.installPermissionPrompt
+            if (prompt > handledPermissionPrompt) {
+                handledPermissionPrompt = prompt
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                )
+                try {
+                    installPermissionLauncher.launch(intent)
+                } catch (t: Throwable) {
+                    viewModel.logError("Could not open Install unknown apps settings: ${t.message}")
+                    viewModel.completeInstallPermissionPrompt()
+                }
+            }
+        }
+
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    viewModel.completeInstallPermissionPrompt()
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
 
         LaunchedEffect(viewModel.runner.currentStep) {
@@ -133,6 +186,14 @@ class InstallerScreen(
                     .padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                if (viewModel.runner.awaitingInstallPermission) {
+                    Text(
+                        text = stringResource(R.string.msg_waiting_install_permission),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                }
+
                 for ((group, steps) in viewModel.groupedSteps) {
                     key(group) {
                         StepGroupCard(

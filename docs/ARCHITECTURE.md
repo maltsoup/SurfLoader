@@ -10,10 +10,11 @@ Android starts process for com.kiloo.subwaysurf.surfloader
   │
   ├─ ContentProvider instantiation (manifest-declared, before Activity)
   │    dev.surfloader.bootstrap.BootstrapProvider
-  │      static { System.loadLibrary("surfloader"); }
+  │      onCreate() -> ensureLibraryLoaded(): System.loadLibrary("surfloader")
+  │        (inside synchronized try/catch(Throwable); failures only log)
   │        └─ Android dlopen()s lib/arm64-v8a/libsurfloader.so
   │             └─ JNI_OnLoad stores JavaVM* for the loader thread
-  │      onCreate() -> native start(Context)
+  │      onCreate() -> native start(Context), also inside try/catch(Throwable)
   │        └─ Java_dev_surfloader_bootstrap_BootstrapProvider_start
   │             └─ sl::start_loader(): promotes Context to a GlobalRef,
   │                spawns a detached thread, attaches it to the JVM
@@ -41,10 +42,14 @@ only rewrites manifest identifiers and never DEX class names, the JNI symbol
 stays `Java_dev_surfloader_bootstrap_BootstrapProvider_start`.
 
 Failure policy: the loader never propagates a native crash into the game
-process intentionally; `BootstrapProvider.onCreate` wraps `start()` in
-`try/catch(Throwable)`, `dlopen`/`dlsym`/descriptor failures are logged and
-skipped, and a mod whose `init` returns non-zero stays mapped (so its hook
-trampolines remain valid) but is marked uninitialized.
+process intentionally; `BootstrapProvider.onCreate` lazily loads the native
+library and calls `start()` inside `try/catch(Throwable)`, native loader thread
+startup is guarded, and `dlopen`/`dlsym`/descriptor/init failures are logged
+and skipped. A mod whose `init` returns non-zero or throws stays mapped (so its
+hook trampolines remain valid) but is marked uninitialized. No mods are
+embedded in patched APKs by default; the example mod's experimental
+`eglSwapBuffers` hook is compiled out unless built with
+`SURFLOADER_DEMO_HOOK_EGL=ON`.
 
 ## 2. Injection layout
 
@@ -94,13 +99,18 @@ DOM:
      `uses-permission*`/component `permission`, `readPermission`,
      `writePermission` are updated to match. This avoids
      `INSTALL_FAILED_DUPLICATE_PERMISSION` when installed alongside stock.
-   - Provider `authorities` (semicolon-separated) are rewritten per authority.
-   - `taskAffinity` and `process` (only names starting with `oldPkg` or equal
-     to `oldPkg`; `:private` process names stay as-is).
+   - Provider `authorities` (semicolon-separated) are namespaced per
+     authority: empty values and `:private` names are preserved; values equal
+     to `oldPkg` or starting with `oldPkg.` are rewritten to `newPkg`; other
+     non-empty values (including third-party authorities such as Facebook's)
+     are prefixed with `newPkg.` so the patched app never conflicts with stock.
+   - `taskAffinity` follows the same symbol rewrite (empty values preserved).
+     `process` names only rewrite values equal to `oldPkg` or starting with
+     `oldPkg:`; `:private` and foreign process names stay as-is.
    - `<instrumentation targetPackage>` and self-referencing
      `<queries><package android:name>` entries.
 3. Insert `<provider android:name="dev.surfloader.bootstrap.BootstrapProvider"
-   android:authorities="<newPkg>.surfloader.bootstrap"
+   android:authorities="<newPkg>.bootstrap"
    android:exported="false"/>` at index 0 of `<application>` (idempotent: not
    added twice).
 

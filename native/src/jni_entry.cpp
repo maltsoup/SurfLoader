@@ -3,9 +3,10 @@
 // The bootstrap DEX declares:
 //   package dev.surfloader.bootstrap;
 //   public final class BootstrapProvider extends ContentProvider {
-//       static { System.loadLibrary("surfloader"); }
-//       public static native void start(Context context);
+//       private static native void start(Context context);
 //   }
+// The provider loads libsurfloader.so lazily inside try/catch so a missing
+// or failed native library can never crash the game process.
 
 #include <android/log.h>
 #include <jni.h>

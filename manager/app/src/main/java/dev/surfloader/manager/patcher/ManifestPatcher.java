@@ -296,14 +296,20 @@ public final class ManifestPatcher {
     }
 
     static String renamePackageSymbol(String value, String oldPackage, String newPackage) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        // Preserve colon-prefixed private names. Other non-empty values are
+        // prefixed with the new package so global identifiers such as provider
+        // authorities stay unique when both apps are installed.
+        if (value.startsWith(":")) {
+            return value;
+        }
         if (value.equals(oldPackage)) {
             return newPackage;
         }
         if (value.startsWith(oldPackage + ".")) {
             return newPackage + value.substring(oldPackage.length());
-        }
-        if (value.startsWith(":")) {
-            return value;
         }
         return newPackage + "." + value;
     }
@@ -325,6 +331,9 @@ public final class ManifestPatcher {
     }
 
     static String renameProcess(String value, String oldPackage, String newPackage) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
         if (value.startsWith(":")) {
             return value;
         }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds libsurfloader.so and the embedded demo mod for arm64-v8a,
-# strips them, and copies the release binaries into dist/arm64-v8a/.
+# Builds libsurfloader.so and the example demo mod for arm64-v8a, strips
+# them, and copies the release binaries into dist/arm64-v8a/. The example demo
+# mod is not bundled into patched APKs unless explicitly requested/imported.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -68,7 +69,7 @@ fi
     "${GENERATOR_ARGS[@]}" \
     "-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a \
-    -DANDROID_PLATFORM=android-26 \
+    -DANDROID_PLATFORM=android-24 \
     -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$OUT_DIR"
 

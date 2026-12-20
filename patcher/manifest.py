@@ -84,12 +84,21 @@ def _qualify_class_name(name: str, package: str) -> str:
 
 
 def _rename_package_symbol(value: str, old_package: str, new_package: str) -> str:
+    """Rewrites identifiers that belong to ``old_package``.
+
+    Empty values and private ":" names are preserved. Other non-empty values
+    are prefixed with ``new_package`` so that global identifiers such as
+    provider authorities stay unique when the patched app is installed next to
+    the stock app (``INSTALL_FAILED_CONFLICTING_PROVIDER``).
+    """
+    if not value:
+        return value
+    if value.startswith(":"):
+        return value
     if value == old_package:
         return new_package
     if value.startswith(old_package + "."):
         return new_package + value[len(old_package):]
-    if value.startswith(":"):
-        return value
     return new_package + "." + value
 
 
@@ -99,6 +108,8 @@ def _rename_authorities(value: str, old_package: str, new_package: str) -> str:
 
 
 def _rename_process(value: str, old_package: str, new_package: str) -> str:
+    if not value:
+        return value
     if value.startswith(":"):
         return value
     if value == old_package or value.startswith(old_package + ":"):

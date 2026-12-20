@@ -188,7 +188,7 @@ public class ApkPatcherTest {
             Axml.Element provider = (Axml.Element) app.children.get(0);
             assertEquals("provider", provider.name);
             assertEquals(ManifestPatcher.BOOTSTRAP_CLASS, provider.getString("name"));
-            assertEquals("com.gamepresence.surfloader.surfloader.bootstrap",
+            assertEquals("com.gamepresence.surfloader.bootstrap",
                     provider.getString("authorities"));
             assertEquals("false", provider.getString("exported"));
             assertEquals("com.gamepresence.App", app.getString("name"));
@@ -291,7 +291,7 @@ public class ApkPatcherTest {
         assertFalse(result.manifestReport.packageRenamed);
         Axml.Element provider = (Axml.Element) Axml.parse(readEntry(kept, "AndroidManifest.xml"))
                 .root.first("application").children.get(0);
-        assertEquals("com.gamepresence.surfloader.bootstrap", provider.getString("authorities"));
+        assertEquals("com.gamepresence.bootstrap", provider.getString("authorities"));
 
         File custom = new File(tmp.getRoot(), "custom.apk");
         ApkPatcher.Result r2 = ApkPatcher.patch(
@@ -299,7 +299,7 @@ public class ApkPatcherTest {
         assertEquals("com.example.custom", r2.packageName);
         assertEquals("com.example.custom", Axml.parse(readEntry(custom, "AndroidManifest.xml"))
                 .root.getString("package", ""));
-        assertEquals("com.example.custom.surfloader.bootstrap",
+        assertEquals("com.example.custom.bootstrap",
                 ((Axml.Element) Axml.parse(readEntry(custom, "AndroidManifest.xml"))
                         .root.first("application").children.get(0)).getString("authorities"));
     }

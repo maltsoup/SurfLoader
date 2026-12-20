@@ -71,7 +71,8 @@ target_link_options(surfloader PRIVATE
 # ---------------------------------------------------------------------------
 # Example embedded mod (libslmod_demo.so)
 # ---------------------------------------------------------------------------
-option(SURFLOADER_BUILD_DEMO "Build the example embedded mod" ON)
+option(SURFLOADER_BUILD_DEMO "Build the example mod" ON)
+option(SURFLOADER_DEMO_HOOK_EGL "Enable the demo mod's experimental eglSwapBuffers inline hook" OFF)
 if(SURFLOADER_BUILD_DEMO)
   add_library(slmod_demo SHARED
     mods/demo_mod.cpp
@@ -85,6 +86,9 @@ if(SURFLOADER_BUILD_DEMO)
     -fvisibility=hidden
     -O2
   )
+  if(SURFLOADER_DEMO_HOOK_EGL)
+    target_compile_definitions(slmod_demo PRIVATE SL_DEMO_HOOK_EGL=1)
+  endif()
   target_link_libraries(slmod_demo PRIVATE dl log)
   target_link_options(slmod_demo PRIVATE
     "-Wl,-z,max-page-size=16384"

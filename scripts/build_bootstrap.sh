@@ -42,9 +42,10 @@ javac \
     "${SOURCES[@]}"
 
 mapfile -t CLASSES < <(find "$OUT/classes" -name '*.class' | sort)
+# minSdk 24 matches the stock game; d8 emits a DEX version compatible with it.
 "$D8" \
     --release \
-    --min-api 26 \
+    --min-api 24 \
     --lib "$ANDROID_JAR" \
     --output "$OUT/dex" \
     "${CLASSES[@]}"

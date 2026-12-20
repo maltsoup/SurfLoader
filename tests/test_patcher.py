@@ -93,7 +93,7 @@ class PatcherTest(unittest.TestCase):
         self.assertEqual(app.children[0].name, "provider")
         self.assertEqual(app.children[0].get_string("name"), sp.BOOTSTRAP_CLASS)
         self.assertEqual(app.children[0].get_string("authorities"),
-                         "com.gamepresence.surfloader.surfloader.bootstrap")
+                         "com.gamepresence.surfloader.bootstrap")
         self.assertEqual(app.children[0].get_string("exported"), "false")
         self.assertEqual(app.get_string("name"), "com.gamepresence.App")
         self.assertEqual(app.find_all("activity")[0].get_string("name"), "com.gamepresence.MainActivity")
@@ -148,20 +148,31 @@ class PatcherTest(unittest.TestCase):
         doc = parse_axml(zipfile.ZipFile(out).read("AndroidManifest.xml"))
         self.assertEqual(doc.root.get_string("package", namespace=""), "com.gamepresence")
         self.assertEqual(doc.root.first("application").children[0].get_string("authorities"),
-                         "com.gamepresence.surfloader.bootstrap")
+                         "com.gamepresence.bootstrap")
 
         out2 = self.tmp / "explicit.apk"
         result2 = self._patch(stock, out2, new_package="com.example.custom")
         self.assertEqual(result2.package_name, "com.example.custom")
         doc2 = parse_axml(zipfile.ZipFile(out2).read("AndroidManifest.xml"))
         self.assertEqual(doc2.root.first("application").children[0].get_string("authorities"),
-                         "com.example.custom.surfloader.bootstrap")
+                         "com.example.custom.bootstrap")
 
     def test_default_mods_and_no_mods(self):
         stock = make_stock_apk(self.tmp / "stock.apk")
+        # No mods are bundled by default: the demo mod in dist/arm64-v8a is an
+        # explicit/import-only example and must not be injected into the game
+        # unless the user requests it.
         result = sp.build_patched_apk(stock, self.tmp / "default.apk",
                                       loader=self.loader, bootstrap=self.bootstrap)
-        self.assertEqual(result.embedded_mods, ["libslmod_demo.so"])
+        self.assertEqual(result.embedded_mods, [])
+        default_names = zipfile.ZipFile(result.output).namelist()
+        self.assertIn("lib/arm64-v8a/libsurfloader.so", default_names)
+        self.assertFalse(any(n.startswith("lib/arm64-v8a/libslmod_") for n in default_names))
+
+        result_demo = sp.build_patched_apk(stock, self.tmp / "demo.apk",
+                                           loader=self.loader, bootstrap=self.bootstrap,
+                                           mods=[self.demo_mod])
+        self.assertEqual(result_demo.embedded_mods, ["libslmod_demo.so"])
 
         result2 = sp.build_patched_apk(stock, self.tmp / "nomods.apk",
                                        loader=self.loader, bootstrap=self.bootstrap, mods=[])

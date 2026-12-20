@@ -20,7 +20,8 @@
     <string name="msg_download_failed">Download failed</string>
     <string name="msg_download_verify_failed">Could not verify downloaded file, check logs for more details</string>
     <string name="msg_copied">Copied to clipboard</string>
-    <string name="msg_allow_install_unknown_sources">Allow "Install unknown apps" for SurfLoader Manager, then try again.</string>
+    <string name="msg_allow_install_unknown_sources">Allow "Install unknown apps" for SurfLoader Manager to continue.</string>
+    <string name="msg_waiting_install_permission">Waiting for permission to install unknown apps…</string>
 
     <string name="msg_latest_check_failed">Could not check latest version: %1$s</string>
     <string name="msg_using_cached_stock">Using cached stock %1$s.</string>

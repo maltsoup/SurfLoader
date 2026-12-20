@@ -102,7 +102,15 @@ class InstallerViewModel(
         }
     }
 
+    fun completeInstallPermissionPrompt() {
+        if (!runner.hasPendingInstallPermissionRequest()) return
+        val granted = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+        runner.completeInstallPermission(granted)
+    }
+
     fun cancelInstall() {
+        runner.clearPendingInstallPermission()
         runCatching {
             job.cancel(CancellationException("User exited the installer"))
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.surfloader.manager.BuildConfig
@@ -25,6 +26,7 @@ import dev.surfloader.manager.updater.StockCache
 import dev.surfloader.manager.utils.SubwayVersion
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -113,9 +115,61 @@ class StepRunner(
         private set
 
     /**
-     * Whether a download failed due to network conditions (offer retry).
+     * Whether the download failed (deprecated alias kept for UI).
      */
     var downloadErrored by mutableStateOf(false)
+
+    /**
+     * Incremented whenever the installer needs the UI to open the
+     * "Install unknown apps" settings screen for this app.
+     */
+    var installPermissionPrompt by mutableIntStateOf(0)
+        private set
+
+    /**
+     * True while the install step is waiting for the user to grant
+     * "Install unknown apps" and return to the manager.
+     */
+    var awaitingInstallPermission by mutableStateOf(false)
+        private set
+
+    private val installPermissionLock = Any()
+    private var installPermissionDeferred: CompletableDeferred<Boolean>? = null
+
+    /**
+     * Requests the UI to open the unknown-sources settings screen. The caller
+     * can await the returned deferred; it is completed once the user returns.
+     * Must be called on the main thread.
+     */
+    fun requestInstallPermission(): CompletableDeferred<Boolean> {
+        val deferred = CompletableDeferred<Boolean>()
+        synchronized(installPermissionLock) {
+            installPermissionDeferred?.complete(false)
+            installPermissionDeferred = deferred
+        }
+        awaitingInstallPermission = true
+        installPermissionPrompt++
+        return deferred
+    }
+
+    fun hasPendingInstallPermissionRequest(): Boolean =
+        synchronized(installPermissionLock) { installPermissionDeferred != null }
+
+    /** Completes the pending permission request from the UI thread. */
+    fun completeInstallPermission(granted: Boolean) {
+        val deferred = synchronized(installPermissionLock) {
+            val pending = installPermissionDeferred
+            installPermissionDeferred = null
+            pending
+        }
+        awaitingInstallPermission = false
+        deferred?.complete(granted)
+    }
+
+    /** Drops a pending permission request (e.g. on cancel or timeout). */
+    fun clearPendingInstallPermission() {
+        completeInstallPermission(false)
+    }
 
     /**
      * List of steps to go through for this install. ORDER MATTERS.

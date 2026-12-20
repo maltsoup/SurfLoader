@@ -66,10 +66,13 @@ public class ManifestPatcherTest {
                 sattr("name", "com.example.game.Svc"),
                 sattr("process", ":svc"),
                 sattr("permission", "com.example.game.permission.C2D")));
-        app.children.add(el("receiver", sattr("name", "BootReceiver")));
+        app.children.add(el("receiver",
+                sattr("name", "BootReceiver"),
+                sattr("taskAffinity", ""),
+                sattr("process", "")));
         app.children.add(el("provider",
                 sattr("name", ".MyProvider"),
-                sattr("authorities", "com.example.game.provider;com.example.game.fileprovider"),
+                sattr("authorities", "com.example.game.provider;com.example.game.fileprovider;com.facebook.app.FacebookContentProvider123"),
                 sattr("readPermission", "com.example.game.permission.C2D"),
                 sattr("writePermission", "com.example.game.permission.OTHER")));
         root.children.add(app);
@@ -97,7 +100,7 @@ public class ManifestPatcherTest {
         assertFalse(ManifestPatcher.hasBootstrapProvider(doc));
 
         String newPackage = "com.gamepresence.surfloader";
-        String authority = newPackage + ".surfloader.bootstrap";
+        String authority = newPackage + ".bootstrap";
         ManifestPatcher.Report report = ManifestPatcher.patch(
                 doc, newPackage, BOOTSTRAP, authority, true, true);
         assertTrue(report.packageRenamed);
@@ -144,7 +147,7 @@ public class ManifestPatcherTest {
         Axml.Document doc = renameDocument();
         String newPackage = "com.example.game.surfloader";
         ManifestPatcher.Report report = ManifestPatcher.patch(
-                doc, newPackage, BOOTSTRAP, newPackage + ".surfloader.bootstrap", true, true);
+                doc, newPackage, BOOTSTRAP, newPackage + ".bootstrap", true, true);
         assertTrue(report.packageRenamed);
         assertTrue(report.providerAdded);
         assertEquals(2, report.renamedPermissions);
@@ -194,6 +197,8 @@ public class ManifestPatcherTest {
 
         Axml.Element receiver = app.findChildren("receiver").get(0);
         assertEquals("com.example.game.BootReceiver", receiver.getString("name"));
+        assertEquals("", receiver.getString("taskAffinity"));
+        assertEquals("", receiver.getString("process"));
 
         Axml.Element provider = null;
         for (Axml.Element p : app.findChildren("provider")) {
@@ -203,14 +208,14 @@ public class ManifestPatcherTest {
         }
         assertNotNull(provider);
         assertEquals("com.example.game.MyProvider", provider.getString("name"));
-        assertEquals(newPackage + ".provider;" + newPackage + ".fileprovider",
+        assertEquals(newPackage + ".provider;" + newPackage + ".fileprovider;" + newPackage + ".com.facebook.app.FacebookContentProvider123",
                 provider.getString("authorities"));
         assertEquals(newPackage + ".permission.C2D", provider.getString("readPermission"));
         assertEquals(newPackage + ".permission.OTHER", provider.getString("writePermission"));
 
         Axml.Element bootstrap = app.findChildren("provider").get(0);
         assertEquals(BOOTSTRAP, bootstrap.getString("name"));
-        assertEquals(newPackage + ".surfloader.bootstrap", bootstrap.getString("authorities"));
+        assertEquals(newPackage + ".bootstrap", bootstrap.getString("authorities"));
 
         Axml.Element instrumentation = root.first("instrumentation");
         assertEquals("com.example.game.TestRunner", instrumentation.getString("name"));
@@ -222,7 +227,7 @@ public class ManifestPatcherTest {
         Axml.Document doc = renameDocument();
         String beforePermission = doc.root.findChildren("permission").get(0).getString("name");
         ManifestPatcher.Report report = ManifestPatcher.patch(
-                doc, "com.example.game", BOOTSTRAP, "com.example.game.surfloader.bootstrap", true, true);
+                doc, "com.example.game", BOOTSTRAP, "com.example.game.bootstrap", true, true);
         assertFalse(report.packageRenamed);
         assertEquals(0, report.renamedPermissions);
         assertEquals(0, report.rewrittenComponents);
@@ -259,6 +264,11 @@ public class ManifestPatcherTest {
         assertEquals("com.x.sub:game", ManifestPatcher.renameProcess("com.x:game", "com.x", "com.x.sub"));
         assertEquals(":remote", ManifestPatcher.renameProcess(":remote", "com.x", "com.x.sub"));
         assertEquals("com.other", ManifestPatcher.renameProcess("com.other", "com.x", "com.x.sub"));
+        assertEquals("", ManifestPatcher.renameProcess("", "com.x", "com.x.sub"));
+        assertEquals("com.x.sub.com.other.p", ManifestPatcher.renameAuthorities("com.other.p", "com.x", "com.x.sub"));
         assertEquals("", ManifestPatcher.renameAuthorities("", "com.x", "com.x.sub"));
+        assertEquals("", ManifestPatcher.renamePackageSymbol("", "com.x", "com.x.sub"));
+        assertEquals(":private", ManifestPatcher.renamePackageSymbol(":private", "com.x", "com.x.sub"));
+        assertEquals("com.x.sub.com.other.p", ManifestPatcher.renamePackageSymbol("com.other.p", "com.x", "com.x.sub"));
     }
 }

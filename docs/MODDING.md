@@ -95,11 +95,14 @@ fields that may be added in future loader versions.
 
 ### Embedded (recommended)
 
-The manager bundles:
+The manager bundles only `libsurfloader.so` by default; no mods are embedded
+unless you opt in. Mod sources are:
 
-- the demo mod from `dist/arm64-v8a/libslmod_demo.so`;
-- any `libslmod_*.so` present in `dist/arm64-v8a/` when the manager is built;
-- mods imported in the app.
+- any `libslmod_*.so` present in `dist/bundled-mods/arm64-v8a/` when the
+  manager is built (none by default);
+- mods imported in the app (Settings → Stock APK & Mods);
+- the example mod `dist/arm64-v8a/libslmod_demo.so` only via explicit
+  `--mod`/import (it is never bundled automatically).
 
 All embedded mods are repacked under `lib/arm64-v8a/` (uncompressed, 16 KB
 aligned). File naming rule:
@@ -114,8 +117,8 @@ Names must end in `.so`, use only letters, digits, `.`, `_`, `-` in the app
 import path, and must not collide with another embedded mod or with
 `libsurfloader.so`. The manager validates that each mod is an AArch64 ELF.
 
-To ship a new embedded mod and bundle it into the manager at build time,
-place it at `dist/arm64-v8a/libslmod_<name>.so` and rerun
+To ship a new bundled mod and package it into the manager at build time,
+place it at `dist/bundled-mods/arm64-v8a/libslmod_<name>.so` and rerun
 `./scripts/build_manager.sh`, then rebuild the patched game APK from the
 cached stock APK.
 
@@ -129,11 +132,13 @@ logs the failure and continues. Prefer embedded mods for reliability.
 ## Demo mod
 
 [`native/mods/demo_mod.cpp`](../native/mods/demo_mod.cpp) shows the full
-lifecycle: it logs loaded modules, resolves `eglSwapBuffers` from `libEGL.so`,
-installs an inline hook via `hook_attach`, and logs frame counts every 600
-frames. Use it as a template for hooking Unity/IL2CPP functions once you have
-identified an address (via `module_symbol` or `scan_pattern` against
-`libunity.so` / `libil2cpp.so`).
+lifecycle: it logs loaded modules and returns a valid descriptor. Its optional
+`eglSwapBuffers` inline hook (resolve from `libEGL.so`, `hook_attach`, frame
+counter) is compiled out unless the mod is built with
+`-DSURFLOADER_DEMO_HOOK_EGL=1` / `SURFLOADER_DEMO_HOOK_EGL=ON`, so importing or
+testing the example mod cannot destabilize the render thread. Use it as a
+template for hooking Unity/IL2CPP functions once you have identified an address
+(via `module_symbol` or `scan_pattern` against `libunity.so` / `libil2cpp.so`).
 
 ## Notes and limitations
 

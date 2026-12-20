@@ -189,7 +189,7 @@ public final class ApkPatcher {
             result.dexEntry = dexEntry;
             result.packageName = newPackage;
 
-            String authority = newPackage + ".surfloader.bootstrap";
+            String authority = newPackage + ".bootstrap";
             ManifestPatcher.Report report = ManifestPatcher.patch(
                     doc, newPackage, ManifestPatcher.BOOTSTRAP_CLASS, authority, true, true);
             result.manifestReport = report;

@@ -14,8 +14,16 @@ plugins {
 // (the previous build output) into the next build.
 val loaderAssetsDir = layout.buildDirectory.dir("generated/loaderAssets")
 val syncLoaderAssets = tasks.register<Sync>("syncLoaderAssets") {
+    // Only the loader is shipped by default. The demo mod under
+    // ../dist/arm64-v8a is an example/test artifact and must not be embedded
+    // into every patched game implicitly. Future bundled mods can be placed in
+    // ../dist/bundled-mods/arm64-v8a/.
     from(rootProject.file("../dist/arm64-v8a")) {
-        include("libsurfloader.so", "libslmod_*.so")
+        include("libsurfloader.so")
+        into("arm64-v8a")
+    }
+    from(rootProject.file("../dist/bundled-mods/arm64-v8a")) {
+        include("libslmod_*.so")
         into("arm64-v8a")
     }
     from(rootProject.file("../dist/bootstrap.dex"))

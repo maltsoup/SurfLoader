@@ -68,10 +68,14 @@ def rename_document() -> XmlDocument:
         sattr("process", ":svc"),
         sattr("permission", "com.example.game.permission.C2D"),
     ]))
-    app.children.append(element("receiver", [sattr("name", "BootReceiver")]))
+    app.children.append(element("receiver", [
+        sattr("name", "BootReceiver"),
+        sattr("taskAffinity", ""),
+        sattr("process", ""),
+    ]))
     app.children.append(element("provider", [
         sattr("name", ".MyProvider"),
-        sattr("authorities", "com.example.game.provider;com.example.game.fileprovider"),
+        sattr("authorities", "com.example.game.provider;com.example.game.fileprovider;com.facebook.app.FacebookContentProvider123"),
         sattr("readPermission", "com.example.game.permission.C2D"),
         sattr("writePermission", "com.example.game.permission.OTHER"),
     ]))
@@ -90,7 +94,7 @@ class ManifestPatchTest(unittest.TestCase):
             doc,
             new_package="com.gamepresence.surfloader",
             provider_class=BOOTSTRAP,
-            provider_authority="com.gamepresence.surfloader.surfloader.bootstrap",
+            provider_authority="com.gamepresence.surfloader.bootstrap",
         )
         self.assertTrue(report.package_renamed)
         self.assertTrue(report.provider_added)
@@ -104,7 +108,7 @@ class ManifestPatchTest(unittest.TestCase):
         self.assertIsInstance(first, XmlElement)
         self.assertEqual(first.name, "provider")
         self.assertEqual(first.get_string("name"), BOOTSTRAP)
-        self.assertEqual(first.get_string("authorities"), "com.gamepresence.surfloader.surfloader.bootstrap")
+        self.assertEqual(first.get_string("authorities"), "com.gamepresence.surfloader.bootstrap")
         self.assertEqual(first.get_string("exported"), "false")
         # Unexported provider still declares android:exported as a boolean.
         self.assertEqual(first.get_attr("exported").value_type, 0x12)
@@ -120,7 +124,7 @@ class ManifestPatchTest(unittest.TestCase):
             reparsed,
             new_package="com.gamepresence.surfloader",
             provider_class=BOOTSTRAP,
-            provider_authority="com.gamepresence.surfloader.surfloader.bootstrap",
+            provider_authority="com.gamepresence.surfloader.bootstrap",
         )
         self.assertFalse(again.provider_added)
         self.assertFalse(again.package_renamed)
@@ -136,7 +140,7 @@ class ManifestPatchTest(unittest.TestCase):
             doc,
             new_package="com.example.game.surfloader",
             provider_class=BOOTSTRAP,
-            provider_authority="com.example.game.surfloader.surfloader.bootstrap",
+            provider_authority="com.example.game.surfloader.bootstrap",
         )
         new = "com.example.game.surfloader"
         self.assertTrue(report.package_renamed)
@@ -184,19 +188,22 @@ class ManifestPatchTest(unittest.TestCase):
 
         receiver = [c for c in app.children if isinstance(c, XmlElement) and c.name == "receiver"][0]
         self.assertEqual(receiver.get_string("name"), "com.example.game.BootReceiver")
+        self.assertEqual(receiver.get_string("taskAffinity"), "")
+        self.assertEqual(receiver.get_string("process"), "")
 
         provider = [c for c in app.children
                     if isinstance(c, XmlElement) and c.name == "provider"
                     and c.get_string("name") != BOOTSTRAP][0]
         self.assertEqual(provider.get_string("name"), "com.example.game.MyProvider")
-        self.assertEqual(provider.get_string("authorities"), new + ".provider;" + new + ".fileprovider")
+        self.assertEqual(provider.get_string("authorities"),
+                         new + ".provider;" + new + ".fileprovider;" + new + ".com.facebook.app.FacebookContentProvider123")
         self.assertEqual(provider.get_string("readPermission"), new + ".permission.C2D")
         self.assertEqual(provider.get_string("writePermission"), new + ".permission.OTHER")
 
         bootstrap = app.children[0]
         self.assertEqual(bootstrap.name, "provider")
         self.assertEqual(bootstrap.get_string("name"), BOOTSTRAP)
-        self.assertEqual(bootstrap.get_string("authorities"), new + ".surfloader.bootstrap")
+        self.assertEqual(bootstrap.get_string("authorities"), new + ".bootstrap")
 
         instrumentation = root.first("instrumentation")
         self.assertEqual(instrumentation.get_string("name"), "com.example.game.TestRunner")
@@ -209,7 +216,7 @@ class ManifestPatchTest(unittest.TestCase):
             doc,
             new_package="com.example.game",
             provider_class=BOOTSTRAP,
-            provider_authority="com.example.game.surfloader.bootstrap",
+            provider_authority="com.example.game.bootstrap",
         )
         self.assertFalse(report.package_renamed)
         self.assertEqual(report.renamed_permissions, 0)

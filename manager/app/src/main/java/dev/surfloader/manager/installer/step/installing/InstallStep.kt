@@ -1,9 +1,6 @@
 package dev.surfloader.manager.installer.step.installing
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import dev.surfloader.manager.R
 import dev.surfloader.manager.domain.manager.InstallMethod
 import dev.surfloader.manager.domain.manager.PreferenceManager
@@ -18,7 +15,9 @@ import dev.surfloader.manager.utils.isMiui
 import dev.surfloader.manager.utils.showToast
 import org.koin.core.component.inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /**
@@ -52,18 +51,22 @@ class InstallStep : Step() {
         }
 
         if (installMethod == InstallMethod.DEFAULT && !canRequestPackageInstalls()) {
-            withContext(Dispatchers.Main) {
+            runner.logger.i("Install unknown apps permission is missing; waiting for the user to allow it")
+            val deferred = withContext(Dispatchers.Main) {
                 context.applicationContext.showToast(R.string.msg_allow_install_unknown_sources, short = false)
-                runCatching {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:${context.packageName}")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
+                runner.requestInstallPermission()
+            }
+            val granted = try {
+                withTimeoutOrNull(5 * 60 * 1000L) { deferred.await() } ?: false
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    runner.clearPendingInstallPermission()
                 }
             }
-            throw Error("Permission to install unknown apps is required.")
+            if (!granted) {
+                throw Error("Permission to install unknown apps was not granted.")
+            }
+            runner.logger.i("Install unknown apps permission granted; continuing installation")
         }
 
         runner.logger.i("Installing ${apk.name} (${apk.length() / (1024 * 1024)} MB) via $installMethod")

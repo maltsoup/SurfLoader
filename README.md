@@ -22,10 +22,14 @@ One-tap flow (Home → **Install / Update**):
    `com.kiloo.subwaysurf`, `classes.dex`, `lib/arm64-v8a/` with
    `libunity.so`/`libil2cpp.so`).
 3. Repack it with the SurfLoader bootstrap DEX, `libsurfloader.so`, and
-   bundled/imported mods; drop non-arm64 native libraries; patch the manifest
-   to install side-by-side as `com.kiloo.subwaysurf.surfloader`.
+   bundled/imported mods (no mods are bundled by default); drop non-arm64
+   native libraries; patch the manifest to install side-by-side as
+   `com.kiloo.subwaysurf.surfloader`.
 4. Sign with the persistent on-device RSA key (v1 + v2 + v3), verify the
-   output, and hand it to `PackageInstaller` (or Shizuku).
+   output, and hand it to `PackageInstaller` (or Shizuku). If **Install
+   unknown apps** permission is missing, the installer opens the system
+   settings screen for SurfLoader Manager, waits for you to allow it, and
+   then continues the same install automatically.
 
 Manual **Import stock APK** and **Import mod (.so)** remain available under
 **Settings → Stock APK & Mods** as offline/fallback paths. The stock APK cache is private to the manager and
@@ -40,16 +44,18 @@ obtained.
 > stock APK. The loader has **not** been run against a live Subway Surfers
 > process or on a physical arm64 device yet. See
 > [Limitations](#limitations-and-caveats) and
-> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
+> crashes on launch, capture `adb logcat` for `SurfLoader` and the crash
+> stack trace so the root cause can be confirmed.
 
 ## Repository layout
 
 ```
 SurfLoader/
-├── native/                 Native loader (libsurfloader.so) + demo mod
+├── native/                 Native loader (libsurfloader.so) + example demo mod
 │   ├── include/surfloader/abi.h   Public mod ABI v1
 │   ├── src/                JNI entry, loader thread, module/pattern/memory APIs
-│   ├── mods/demo_mod.cpp   Example embedded mod (hooks eglSwapBuffers)
+│   ├── mods/demo_mod.cpp   Explicit example mod (EGL hook off by default)
 │   └── CMakeLists.txt
 ├── third_party/dobby/      Vendored Dobby (ARM64 inline hooking), locally patched for NDK r27
 ├── bootstrap/              Java source for the manifest bootstrap ContentProvider
@@ -62,7 +68,8 @@ SurfLoader/
 └── dist/                   Built artifacts consumed by the patcher/manager
     ├── bootstrap.dex
     ├── arm64-v8a/libsurfloader.so
-    ├── arm64-v8a/libslmod_demo.so
+    ├── arm64-v8a/libslmod_demo.so   (import-only example; not bundled)
+    ├── bundled-mods/arm64-v8a/      (optional mods bundled into the manager)
     └── surfloader-manager.apk (built by scripts/build_manager.sh)
 ```
 
@@ -73,20 +80,22 @@ and differs from the stock APK only by:
 
 | Change | Purpose |
 | --- | --- |
-| `AndroidManifest.xml` patched in binary AXML | Adds unexported `<provider android:name="dev.surfloader.bootstrap.BootstrapProvider" .../>` as the **first child** of `<application>`, sets `android:extractNativeLibs="true"`, and by default renames the package to `<stock>.surfloader` with all package-scoped identifiers rewritten. |
-| Next free `classesN.dex` | Contains only `BootstrapProvider`. Its static initializer calls `System.loadLibrary("surfloader")`; `onCreate` calls the native `start(Context)`. |
-| `lib/arm64-v8a/libsurfloader.so` | Loader + vendored Dobby hooking engine. |
-| `lib/arm64-v8a/libslmod_*.so` | Embedded mods, extracted by Android into the app's read-only `nativeLibraryDir` (executable). |
+| `AndroidManifest.xml` patched in binary AXML | Adds unexported `<provider android:name="dev.surfloader.bootstrap.BootstrapProvider" android:authorities="<newPackage>.bootstrap" .../>` as the **first child** of `<application>`, sets `android:extractNativeLibs="true"`, and by default renames the package to `<stock>.surfloader`. Declared permissions, old-package-prefixed identifiers, and provider authorities are rewritten/namespaced so the patched app can coexist with the stock app; empty `taskAffinity` and colon-prefixed private names are preserved. |
+| Next free `classesN.dex` | Contains only `BootstrapProvider` (DEX 037 for minSdk 24). `onCreate` lazily loads `libsurfloader.so` inside `try/catch(Throwable)` and calls native `start(Context)`; a load/start failure logs and lets the game continue. |
+| `lib/arm64-v8a/libsurfloader.so` | Loader + vendored Dobby hooking engine (16 KB LOAD-aligned, built for API 24). |
+| `lib/arm64-v8a/libslmod_*.so` | Embedded mods, extracted by Android into the app's read-only `nativeLibraryDir` (executable). None are embedded by default. |
 | Old `META-INF/*.SF/.RSA/.DSA/.EC/MANIFEST.MF` | Removed before re-signing. |
 
 At process start Android constructs the bootstrap provider before the game's
-launcher activity. The loader starts a detached thread, waits for
-`libunity.so` and `libil2cpp.so` (configurable), then `dlopen`s embedded mods
-from `nativeLibraryDir` (and optionally external mods from
+launcher activity. The provider starts the loader's detached thread, which
+waits for `libunity.so` and `libil2cpp.so` (configurable), then `dlopen`s
+embedded mods from `nativeLibraryDir` (and optionally external mods from
 `<data>/surfloader/mods/`). Mods export one C symbol, `sl_mod_entry`, and
 receive a versioned host API (logging, module lookup, symbol lookup, pattern
 scanning, memory patching, inline hooks). See
-[docs/MODDING.md](docs/MODDING.md).
+[docs/MODDING.md](docs/MODDING.md). The example `libslmod_demo.so` is not
+shipped by default: its experimental `eglSwapBuffers` hook is compiled out
+unless built with `SURFLOADER_DEMO_HOOK_EGL=ON`.
 
 Logs go to logcat tag `SurfLoader` and `<data>/surfloader/loader.log`.
 
@@ -129,14 +138,18 @@ SurfLoader Manager when prompted, then open the app:
 2. **Install / Update** opens the installer step screen
    (Download → Patching → Installing) and runs resolve → download/cache →
    stage loader/bootstrap/mods → patch manifest/repack → sign → verify →
-   install. Retry/cancel/log export are available from the same screen.
+   install. If Android has not granted "Install unknown apps" to SurfLoader
+   Manager yet, the installer opens the system settings screen, waits for you
+   to enable it, and then continues the install automatically. Retry/cancel/log
+   export are available from the same screen.
 3. **Import stock APK** (Settings → Stock APK & Mods) accepts a universal or arm64-v8a
    stock Subway Surfers APK for offline use; **Clear cache** drops the cached
    stock APK.
-4. **Mods** (Settings → Stock APK & Mods) shows bundled mods (`libslmod_demo.so`) and lets you
+4. **Mods** (Settings → Stock APK & Mods) shows bundled/imported mods and lets you
    import extra arm64 `.so` mods, stored under `<files>/mods/` and packaged as
-   `lib/arm64-v8a/libslmod_<name>.so`. Imported names that conflict with a
-   bundled mod are rejected at patch time.
+   `lib/arm64-v8a/libslmod_<name>.so`. No mods are bundled by default; the
+   example `libslmod_demo.so` can be imported explicitly for testing. Imported
+   names that conflict with a bundled mod are rejected at patch time.
 5. **Settings** covers Stock APK & Mods imports, appearance/theme, update-check interval, install method
    (PackageManager or Shizuku), log options, and (after 10 taps on About's
    version) developer options such as the patched package name and downgrade
@@ -191,10 +204,11 @@ python3 patcher/surfpatcher.py patch \
 python3 patcher/surfpatcher.py inspect patched.apk
 ```
 
-Default mods are every `dist/arm64-v8a/libslmod_*.so`. The output
-`lib/arm64-v8a/libsurfloader.so` and `libslmod_*.so` entries are stored
-uncompressed and aligned to 16 KB (`zipalign -P 16 4`); `resources.arsc` is
-stored uncompressed.
+Default mods come from `dist/bundled-mods/arm64-v8a/libslmod_*.so` (none are
+present by default; pass `--mod dist/arm64-v8a/libslmod_demo.so` to embed the
+example). The output `lib/arm64-v8a/libsurfloader.so` and `libslmod_*.so`
+entries are stored uncompressed and aligned to 16 KB (`zipalign -P 16 4`);
+`resources.arsc` is stored uncompressed.
 
 ## Tests
 
@@ -214,11 +228,13 @@ AXML rather than only our own writer. `zipalign`, `aapt2`, `keytool`, and
 ## Updating the loader in the manager
 
 A Gradle `syncLoaderAssets` task stages only `dist/bootstrap.dex` and
-`dist/arm64-v8a/{libsurfloader.so,libslmod_*.so}` into the manager's assets
-(so `dist/surfloader-manager.apk` is never embedded into the next build).
-After rebuilding the loader binaries or `dist/bootstrap.dex`, rerun
-`./scripts/build_manager.sh` and reinstall the manager. Rebuild the patched
-game APK from the cached stock APK so the new loader binaries are injected.
+`dist/arm64-v8a/libsurfloader.so` (plus any
+`dist/bundled-mods/arm64-v8a/libslmod_*.so`) into the manager's assets, so
+`dist/arm64-v8a/libslmod_demo.so` and `dist/surfloader-manager.apk` are never
+embedded into the manager by accident. After rebuilding the loader binaries or
+`dist/bootstrap.dex`, rerun `./scripts/build_manager.sh` and reinstall the
+manager. Rebuild the patched game APK from the cached stock APK so the new
+loader binaries are injected.
 
 ## Limitations and caveats
 

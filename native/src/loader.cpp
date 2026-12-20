@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstring>
 #include <dirent.h>
+#include <exception>
 #include <mutex>
 #include <thread>
 
@@ -228,95 +229,115 @@ AppInfo query_app_info(JNIEnv* env, jobject context) {
 
 bool load_mod_file(const std::string& path, bool embedded) {
     const char* kind = embedded ? "embedded" : "external";
-    dlerror();
-    void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (handle == nullptr) {
-        const char* error = dlerror();
-        log_write(SL_LOG_ERROR, "loader", "dlopen(%s mod %s) failed: %s", kind, path.c_str(),
-                  error != nullptr ? error : "unknown error");
-        return false;
-    }
+    try {
+        dlerror();
+        void* handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (handle == nullptr) {
+            const char* error = dlerror();
+            log_write(SL_LOG_ERROR, "loader", "dlopen(%s mod %s) failed: %s", kind, path.c_str(),
+                      error != nullptr ? error : "unknown error");
+            return false;
+        }
 
-    dlerror();
-    void* symbol = dlsym(handle, SL_MOD_ENTRY_SYMBOL);
-    const char* symbol_error = dlerror();
-    if (symbol == nullptr || symbol_error != nullptr) {
-        log_write(SL_LOG_ERROR, "loader", "%s mod %s has no %s symbol", kind, path.c_str(),
-                  SL_MOD_ENTRY_SYMBOL);
-        dlclose(handle);
-        return false;
-    }
+        dlerror();
+        void* symbol = dlsym(handle, SL_MOD_ENTRY_SYMBOL);
+        const char* symbol_error = dlerror();
+        if (symbol == nullptr || symbol_error != nullptr) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s has no %s symbol", kind, path.c_str(),
+                      SL_MOD_ENTRY_SYMBOL);
+            dlclose(handle);
+            return false;
+        }
 
-    auto entry = reinterpret_cast<sl_mod_entry_fn>(symbol);
-    const sl_mod_descriptor* descriptor = entry(SL_ABI_VERSION);
-    if (descriptor == nullptr) {
-        log_write(SL_LOG_ERROR, "loader", "%s mod %s returned a null descriptor", kind, path.c_str());
-        dlclose(handle);
-        return false;
-    }
-    if (descriptor->struct_size < sizeof(sl_mod_descriptor)) {
-        log_write(SL_LOG_ERROR, "loader", "%s mod %s has too small descriptor (struct_size=%u)",
-                  kind, path.c_str(), descriptor->struct_size);
-        dlclose(handle);
-        return false;
-    }
-    if (descriptor->abi_version != SL_ABI_VERSION) {
-        log_write(SL_LOG_ERROR, "loader", "%s mod %s targets ABI %u, host is %u", kind, path.c_str(),
-                  descriptor->abi_version, SL_ABI_VERSION);
-        dlclose(handle);
-        return false;
-    }
-    if (descriptor->id == nullptr || descriptor->id[0] == '\0' || descriptor->name == nullptr ||
-        descriptor->init == nullptr) {
-        log_write(SL_LOG_ERROR, "loader", "%s mod %s has an incomplete descriptor", kind, path.c_str());
-        dlclose(handle);
-        return false;
-    }
+        auto entry = reinterpret_cast<sl_mod_entry_fn>(symbol);
+        const sl_mod_descriptor* descriptor = nullptr;
+        try {
+            descriptor = entry(SL_ABI_VERSION);
+        } catch (...) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s threw from sl_mod_entry", kind, path.c_str());
+            dlclose(handle);
+            return false;
+        }
+        if (descriptor == nullptr) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s returned a null descriptor", kind, path.c_str());
+            dlclose(handle);
+            return false;
+        }
+        if (descriptor->struct_size < sizeof(sl_mod_descriptor)) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s has too small descriptor (struct_size=%u)",
+                      kind, path.c_str(), descriptor->struct_size);
+            dlclose(handle);
+            return false;
+        }
+        if (descriptor->abi_version != SL_ABI_VERSION) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s targets ABI %u, host is %u", kind, path.c_str(),
+                      descriptor->abi_version, SL_ABI_VERSION);
+            dlclose(handle);
+            return false;
+        }
+        if (descriptor->id == nullptr || descriptor->id[0] == '\0' || descriptor->name == nullptr ||
+            descriptor->init == nullptr) {
+            log_write(SL_LOG_ERROR, "loader", "%s mod %s has an incomplete descriptor", kind, path.c_str());
+            dlclose(handle);
+            return false;
+        }
 
-    LoadedMod mod;
-    mod.id = descriptor->id;
-    mod.name = descriptor->name;
-    mod.version = descriptor->version != nullptr ? descriptor->version : "?";
-    mod.author = descriptor->author != nullptr ? descriptor->author : "?";
-    mod.path = path;
-    mod.handle = handle;
-    mod.descriptor = descriptor;
+        LoadedMod mod;
+        mod.id = descriptor->id;
+        mod.name = descriptor->name;
+        mod.version = descriptor->version != nullptr ? descriptor->version : "?";
+        mod.author = descriptor->author != nullptr ? descriptor->author : "?";
+        mod.path = path;
+        mod.handle = handle;
+        mod.descriptor = descriptor;
 
-    {
-        std::lock_guard<std::mutex> lock(g_mods_mutex);
-        for (const LoadedMod& existing : g_mods) {
-            if (existing.id == mod.id) {
-                log_write(SL_LOG_WARN, "loader", "skipping %s mod %s: duplicate id '%s' (already loaded from %s)",
-                          kind, path.c_str(), mod.id.c_str(), existing.path.c_str());
-                dlclose(handle);
-                return false;
+        {
+            std::lock_guard<std::mutex> lock(g_mods_mutex);
+            for (const LoadedMod& existing : g_mods) {
+                if (existing.id == mod.id) {
+                    log_write(SL_LOG_WARN, "loader",
+                              "skipping %s mod %s: duplicate id '%s' (already loaded from %s)",
+                              kind, path.c_str(), mod.id.c_str(), existing.path.c_str());
+                    dlclose(handle);
+                    return false;
+                }
+            }
+            g_mods.push_back(mod);
+        }
+
+        log_write(SL_LOG_INFO, "loader", "loaded %s mod %s (%s v%s by %s) from %s", kind, mod.id.c_str(),
+                  mod.name.c_str(), mod.version.c_str(), mod.author.c_str(), path.c_str());
+
+        log_write(SL_LOG_INFO, "loader", "initializing mod %s", mod.id.c_str());
+        int rc = -1;
+        try {
+            rc = descriptor->init(host_api());
+        } catch (...) {
+            log_write(SL_LOG_ERROR, "loader", "mod %s threw from init", mod.id.c_str());
+        }
+        if (rc != 0) {
+            log_write(SL_LOG_ERROR, "loader", "mod %s init failed with %d; keeping it mapped so hook "
+                      "trampolines stay valid", mod.id.c_str(), rc);
+        } else {
+            log_write(SL_LOG_INFO, "loader", "mod %s initialized", mod.id.c_str());
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(g_mods_mutex);
+            for (LoadedMod& stored : g_mods) {
+                if (stored.handle == handle) {
+                    stored.initialized = rc == 0;
+                    break;
+                }
             }
         }
-        g_mods.push_back(mod);
+        return true;
+    } catch (const std::exception& e) {
+        log_write(SL_LOG_ERROR, "loader", "%s mod %s failed with exception: %s", kind, path.c_str(), e.what());
+    } catch (...) {
+        log_write(SL_LOG_ERROR, "loader", "%s mod %s failed with an unknown exception", kind, path.c_str());
     }
-
-    log_write(SL_LOG_INFO, "loader", "loaded %s mod %s (%s v%s by %s) from %s", kind, mod.id.c_str(),
-              mod.name.c_str(), mod.version.c_str(), mod.author.c_str(), path.c_str());
-
-    log_write(SL_LOG_INFO, "loader", "initializing mod %s", mod.id.c_str());
-    const int rc = descriptor->init(host_api());
-    if (rc != 0) {
-        log_write(SL_LOG_ERROR, "loader", "mod %s init failed with %d; keeping it mapped so hook "
-                  "trampolines stay valid", mod.id.c_str(), rc);
-    } else {
-        log_write(SL_LOG_INFO, "loader", "mod %s initialized", mod.id.c_str());
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(g_mods_mutex);
-        for (LoadedMod& stored : g_mods) {
-            if (stored.handle == handle) {
-                stored.initialized = rc == 0;
-                break;
-            }
-        }
-    }
-    return true;
+    return false;
 }
 
 void load_embedded_mods(const std::string& native_library_dir) {
@@ -359,27 +380,44 @@ void start_loader(JNIEnv* env, jobject context) {
         return;
     }
 
-    // Local refs cannot be used from a new thread, so promote the context.
-    jobject global_context = env->NewGlobalRef(context);
+    try {
+        // Local refs cannot be used from a new thread, so promote the context.
+        jobject global_context = env->NewGlobalRef(context);
+        if (global_context == nullptr) {
+            log_write(SL_LOG_ERROR, "loader", "could not promote Context to a global reference");
+            return;
+        }
 
-    std::thread([global_context]() {
-        JavaVM* vm = get_java_vm();
-        JNIEnv* thread_env = nullptr;
-        bool attached = false;
-        if (vm != nullptr) {
-            jint rc = vm->GetEnv(reinterpret_cast<void**>(&thread_env), JNI_VERSION_1_6);
-            if (rc == JNI_EDETACHED) {
-                if (vm->AttachCurrentThread(&thread_env, nullptr) == JNI_OK) attached = true;
+        std::thread([global_context]() {
+            JavaVM* vm = get_java_vm();
+            JNIEnv* thread_env = nullptr;
+            bool attached = false;
+            if (vm != nullptr) {
+                jint rc = vm->GetEnv(reinterpret_cast<void**>(&thread_env), JNI_VERSION_1_6);
+                if (rc == JNI_EDETACHED) {
+                    if (vm->AttachCurrentThread(&thread_env, nullptr) == JNI_OK) attached = true;
+                }
             }
-        }
-        if (thread_env != nullptr) {
-            run_loader(thread_env, global_context);
-            thread_env->DeleteGlobalRef(global_context);
-        } else {
-            log_write(SL_LOG_ERROR, "loader", "could not attach loader thread to the JVM");
-        }
-        if (attached && vm != nullptr) vm->DetachCurrentThread();
-    }).detach();
+            if (thread_env != nullptr) {
+                try {
+                    run_loader(thread_env, global_context);
+                } catch (const std::exception& e) {
+                    log_write(SL_LOG_ERROR, "loader", "loader thread failed: %s", e.what());
+                } catch (...) {
+                    log_write(SL_LOG_ERROR, "loader", "loader thread failed with an unknown exception");
+                }
+                thread_env->DeleteGlobalRef(global_context);
+            } else {
+                __android_log_print(ANDROID_LOG_ERROR, "SurfLoader",
+                                    "could not attach loader thread to the JVM");
+            }
+            if (attached && vm != nullptr) vm->DetachCurrentThread();
+        }).detach();
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_ERROR, "SurfLoader", "could not start loader thread: %s", e.what());
+    } catch (...) {
+        __android_log_print(ANDROID_LOG_ERROR, "SurfLoader", "could not start loader thread");
+    }
 }
 
 }  // namespace sl

@@ -153,7 +153,8 @@ def _next_dex_entry(names: Iterable[str]) -> str:
 
 
 def _select_default_mods(dist: Path) -> List[Path]:
-    lib_dir = dist / "arm64-v8a"
+    """Bundled mods shipped by default (none unless explicitly staged)."""
+    lib_dir = dist / "bundled-mods" / "arm64-v8a"
     if not lib_dir.is_dir():
         return []
     return sorted(p for p in lib_dir.iterdir() if p.name.startswith(EMBEDDED_MOD_PREFIX) and p.name.endswith(".so"))
@@ -189,7 +190,7 @@ def _patch_manifest_bytes(raw: bytes, new_package: Optional[str], allow_keep_pac
     if not new_package or any(not part for part in new_package.split(".")) or len(new_package.split(".")) < 2:
         raise PatchError("invalid package name: %r" % new_package)
 
-    provider_authority = new_package + ".surfloader.bootstrap"
+    provider_authority = new_package + ".bootstrap"
     report = patch_manifest(
         doc,
         new_package=new_package,
