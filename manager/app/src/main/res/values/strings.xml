@@ -1,0 +1,180 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="app_name" translatable="false">SurfLoader Manager</string>
+
+    <string name="cd_library_author">Author: %1$s</string>
+    <string name="cd_library_license">License: %1$s</string>
+
+    <string name="msg_cleared_cache">Cache cleared successfully</string>
+    <string name="msg_invalid_version">Invalid Subway Surfers version</string>
+    <string name="msg_invalid_package_name">Invalid package name</string>
+    <string name="msg_seven_left">7 more taps</string>
+    <string name="msg_five_left">5 more taps</string>
+    <string name="msg_two_left">2 more taps</string>
+    <string name="msg_loading">Loading…</string>
+    <string name="msg_downgrade">Downgrade</string>
+    <string name="msg_downgrade_disallowed">Cannot downgrade, try uninstalling first</string>
+    <string name="msg_unlocked">You are now a developer</string>
+    <string name="msg_shizuku_denied">Failed to obtain Shizuku permissions</string>
+    <string name="msg_try_again">Would you like to try again?</string>
+    <string name="msg_download_failed">Download failed</string>
+    <string name="msg_download_verify_failed">Could not verify downloaded file, check logs for more details</string>
+    <string name="msg_copied">Copied to clipboard</string>
+    <string name="msg_allow_install_unknown_sources">Allow "Install unknown apps" for SurfLoader Manager, then try again.</string>
+
+    <string name="msg_latest_check_failed">Could not check the latest Subway Surfers version: %1$s.</string>
+    <string name="msg_using_cached_stock">Using cached stock %1$s.</string>
+    <string name="msg_import_stock_hint">Import a stock APK manually below to continue offline.</string>
+    <string name="msg_importing_stock">Importing stock APK…</string>
+    <string name="msg_stock_imported">Stock APK imported: Subway Surfers %1$s (%2$s).</string>
+    <string name="msg_stock_imported_toast">Stock APK imported</string>
+    <string name="msg_stock_import_failed">Stock APK import failed: %1$s</string>
+    <string name="msg_stock_import_failed_toast">Stock APK import failed</string>
+    <string name="msg_importing_mod">Importing mod…</string>
+    <string name="msg_mod_imported">Imported mod: %1$s</string>
+    <string name="msg_mod_imported_toast">Imported mod %1$s</string>
+    <string name="msg_mod_import_failed">Mod import failed: %1$s</string>
+    <string name="msg_mod_import_failed_toast">Mod import failed</string>
+    <string name="msg_mods_cleared">Imported mods removed</string>
+
+    <string name="group_download">Download stock APK</string>
+    <string name="group_patch">Patching</string>
+    <string name="group_installing">Installing</string>
+
+    <string name="step_resolve_version">Checking latest Subway Surfers version</string>
+    <string name="step_download_stock">Downloading stock APK</string>
+    <string name="step_stage_loader">Staging loader, bootstrap and mods</string>
+    <string name="step_patch_apk">Repacking and patching manifest</string>
+    <string name="step_sign_apk">Signing APK</string>
+    <string name="step_verify_apk">Verifying APK</string>
+    <string name="step_installing">Installing patched APK</string>
+
+    <string name="installer_success">Installed successfully</string>
+    <string name="installer_aborted">Install canceled</string>
+
+    <string name="install_fail_generic">Failed to install: Unknown reason</string>
+    <string name="install_fail_blocked">Installation was blocked</string>
+    <string name="install_fail_invalid">The APK was invalid or corrupt</string>
+    <string name="install_fail_conflict">Conflicts with an existing app, usually due to mismatched signatures</string>
+    <string name="install_fail_storage">Not enough available storage to install</string>
+    <string name="install_fail_incompatible">Application is incompatible with this device</string>
+    <string name="install_fail_timeout">Installation timed out</string>
+
+    <string name="status_ongoing">Ongoing</string>
+    <string name="status_successful">Successful</string>
+    <string name="status_fail">Failed</string>
+    <string name="status_queued">Queued</string>
+
+    <string name="action_collapse">Collapse</string>
+    <string name="action_expand">Expand</string>
+    <string name="action_back">Go back</string>
+    <string name="action_copy_logs">Copy logs</string>
+    <string name="action_clear_cache">Clear cache</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_install">Install</string>
+    <string name="action_update">Update</string>
+    <string name="action_reinstall">Reinstall</string>
+    <string name="action_launch">Launch</string>
+    <string name="action_uninstall">Uninstall</string>
+    <string name="action_info">Info</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_reload">Reload</string>
+    <string name="action_open_about">Open about</string>
+    <string name="action_open_settings">Open settings</string>
+    <string name="action_tap_to_install">Tap to install Subway Surfers %1$s</string>
+    <string name="action_confirm_exit">Exit anyways</string>
+    <string name="action_dismiss_nevermind">Nevermind</string>
+    <string name="action_dismiss_no_thanks">No thanks</string>
+    <string name="action_try_again">Try again</string>
+    <string name="action_previous_theme">See previous theme</string>
+    <string name="action_next_theme">See next theme</string>
+    <string name="action_view_logs">View logs</string>
+    <string name="action_show_timestamp">Show timestamp</string>
+    <string name="action_copy_log">Copy log</string>
+    <string name="action_save_logs">Save logs to file</string>
+    <string name="action_share_logs">Share logs</string>
+    <string name="action_more_options">More options</string>
+    <string name="action_import_stock">Import stock APK</string>
+    <string name="action_import_mod">Import mod (.so)</string>
+    <string name="action_clear_mods">Remove imported mods</string>
+
+    <string name="msg_back_warning">Exiting the installer before it is finished could leave files half-written, are you sure you want to do that?</string>
+
+    <string name="installer_cached">Cached</string>
+
+    <string name="title_installer">Installer</string>
+    <string name="title_home">Home</string>
+    <string name="title_settings">Settings</string>
+    <string name="title_update">Update available!</string>
+    <string name="title_about">About</string>
+    <string name="title_update_available">New Subway Surfers update available!</string>
+    <string name="title_warning">Warning</string>
+    <string name="title_dl_failed">Download failed</string>
+    <string name="title_logs">Logs</string>
+    <string name="title_os_libraries">Open source libraries</string>
+    <string name="title_libraries">Libraries</string>
+
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="duration_disabled">Disabled</string>
+    <string name="duration_fifteen_min">Quarter hourly</string>
+    <string name="duration_half_hour">Half hourly</string>
+    <string name="duration_hourly">Hourly</string>
+    <string name="duration_bihourly">Bi-hourly</string>
+    <string name="duration_twice_daily">Twice daily</string>
+    <string name="duration_daily">Daily</string>
+    <string name="duration_weekly">Weekly</string>
+
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_description">Change the look and feel of the app</string>
+    <string name="settings_dynamic_color">Dynamic color</string>
+    <string name="settings_dynamic_color_description">Only available on Android 12 and up</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_check_updates">Check for Subway Surfers updates</string>
+
+    <string name="settings_advanced">Advanced</string>
+    <string name="settings_advanced_description">Modify updating and installation</string>
+    <string name="settings_auto_clear_cache">Clear cache automatically</string>
+    <string name="settings_auto_clear_cache_description">Clears cached stock APK when Subway Surfers gets an update</string>
+
+    <string name="settings_developer">Developer only</string>
+    <string name="settings_developer_description">These settings may break things if used improperly</string>
+    <string name="settings_package_name">Patched package name</string>
+    <string name="settings_package_name_description">Defaults to com.kiloo.subwaysurf.surfloader</string>
+    <string name="settings_reset_package_name">Reset package name</string>
+    <string name="settings_allow_downgrade">Allow downgrading</string>
+    <string name="settings_allow_downgrade_description">Bypass downgrade check in SurfLoader Manager, useful if your device already allows downgrading</string>
+
+    <string name="settings_logs_alternate_lines">Alternate lines</string>
+    <string name="settings_logs_line_wrap">Wrap lines</string>
+
+    <string name="label_upstream_github">Revenge Manager on GitHub</string>
+    <string name="label_team">Revenge Manager team</string>
+    <string name="label_special_thanks">Special thanks</string>
+    <string name="about_fork_notice">SurfLoader Manager is a fork of Revenge Manager, adapted for Subway Surfers. Revenge Manager and these modifications are distributed under the Open Software License 3.0; see the bundled LICENSE file and the MIT-licensed original credits for details.</string>
+
+    <string name="battery_opt_title">Battery Optimization</string>
+    <string name="battery_opt_description">Disabling battery optimization is required to keep downloads running reliably in the background or when the screen is off.</string>
+    <string name="battery_opt_confirm">Allow</string>
+    <string name="battery_opt_dismiss">Later</string>
+    <string name="battery_opt_error">Could not open battery optimization settings.</string>
+
+    <string name="home_subtitle">Native mod loader for Subway Surfers (arm64-v8a). Installs a patched companion app next to the stock game.</string>
+    <string name="home_section_stock">Stock APK</string>
+    <string name="home_section_stock_description">Install / Update downloads the latest stock Subway Surfers APK from APKPure, caches it privately, patches and signs it, then launches PackageInstaller. You can import a stock universal/arm64 APK manually as an offline fallback.</string>
+    <string name="home_cached_stock">Cached stock: Subway Surfers %1$s (%2$s)%3$s</string>
+    <string name="home_cached_outdated">outdated</string>
+    <string name="home_no_stock">No stock APK cached yet</string>
+    <string name="home_section_mods">Mods</string>
+    <string name="home_builtin_mods">Bundled: %1$s</string>
+    <string name="home_imported_mods">Imported: %1$s</string>
+    <string name="home_none">none</string>
+
+    <string name="version_latest">Latest: %1$s</string>
+    <string name="version_target">Target: %1$s</string>
+    <string name="version_current">Current: %1$s</string>
+    <string name="install_method">Install method</string>
+    <string name="default_installer">PackageManager (recommended)</string>
+    <string name="shizuku_installer">Shizuku</string>
+</resources>

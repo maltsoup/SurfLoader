@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.gradle/
+.kotlin/
+build/
+local.properties
+manager/app/build/
+manager/build/
+native/build/
+keys/
+*.jks
+*.keystore
+*.p12
+dist/*.apk
+tests/.tmp/

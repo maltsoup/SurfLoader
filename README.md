@@ -1,0 +1,256 @@
+# SurfLoader
+
+A native mod loader + manager for **Subway Surfers** on Android **arm64-v8a**
+(`com.kiloo.subwaysurf`).
+
+The manager app is a **fork of
+[`revenge-mod/revenge-manager`](https://github.com/revenge-mod/revenge-manager)**
+(v1.3.2, Open Software License 3.0; see `manager/LICENSE`), adapted from a
+Discord/Revenge manager into a one-tap SurfLoader manager. It keeps Revenge
+Manager's Compose/Voyager/Koin UI, installer step view, settings, log viewer,
+Shizuku support, and WorkManager update checker.
+
+One-tap flow (Home → **Install / Update**):
+
+1. Resolve the latest stock Subway Surfers APK from APKPure
+   (`https://d.apkpure.com/b/APK/com.kiloo.subwaysurf?version=latest`).
+2. Reuse the cached stock APK when its manifest version already matches;
+   otherwise download it atomically and validate it (package
+   `com.kiloo.subwaysurf`, `classes.dex`, `lib/arm64-v8a/` with
+   `libunity.so`/`libil2cpp.so`).
+3. Repack it with the SurfLoader bootstrap DEX, `libsurfloader.so`, and
+   bundled/imported mods; drop non-arm64 native libraries; patch the manifest
+   to install side-by-side as `com.kiloo.subwaysurf.surfloader`.
+4. Sign with the persistent on-device RSA key (v1 + v2 + v3), verify the
+   output, and hand it to `PackageInstaller` (or Shizuku).
+
+Manual **Import stock APK** and **Import mod (.so)** remain available on Home
+as offline/fallback paths. The stock APK cache is private to the manager and
+never uploaded.
+
+The repository ships **no game code or assets**. Use only APKs you legally
+obtained.
+
+> **Status:** the native loader, loader ABI, example mod, bootstrap DEX,
+> desktop patcher, forked manager patcher/signing flow, and unit/integration
+> tests build and pass against synthetic APKs and a real Subway Surfers 3.73.1
+> stock APK. The loader has **not** been run against a live Subway Surfers
+> process or on a physical arm64 device yet. See
+> [Limitations](#limitations-and-caveats) and
+> [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Repository layout
+
+```
+SurfLoader/
+├── native/                 Native loader (libsurfloader.so) + demo mod
+│   ├── include/surfloader/abi.h   Public mod ABI v1
+│   ├── src/                JNI entry, loader thread, module/pattern/memory APIs
+│   ├── mods/demo_mod.cpp   Example embedded mod (hooks eglSwapBuffers)
+│   └── CMakeLists.txt
+├── third_party/dobby/      Vendored Dobby (ARM64 inline hooking), locally patched for NDK r27
+├── bootstrap/              Java source for the manifest bootstrap ContentProvider
+├── patcher/                Desktop Python patcher (AXML/manifest/zip/zipalign/apksigner)
+├── manager/                Fork of revenge-mod/revenge-manager (Compose UI) +
+│                           pure-Java patcher/updater modules, in-tree OSL-3.0 LICENSE
+├── scripts/                build_all.sh, build_native.sh, build_bootstrap.sh, build_manager.sh
+├── tests/                  Python tests + real AXML fixtures
+├── docs/                   ARCHITECTURE.md, MODDING.md
+└── dist/                   Built artifacts consumed by the patcher/manager
+    ├── bootstrap.dex
+    ├── arm64-v8a/libsurfloader.so
+    ├── arm64-v8a/libslmod_demo.so
+    └── surfloader-manager.apk (built by scripts/build_manager.sh)
+```
+
+## How injection works
+
+The patched APK is rebuilt (not a split/overlay), signed with v1 + v2 + v3,
+and differs from the stock APK only by:
+
+| Change | Purpose |
+| --- | --- |
+| `AndroidManifest.xml` patched in binary AXML | Adds unexported `<provider android:name="dev.surfloader.bootstrap.BootstrapProvider" .../>` as the **first child** of `<application>`, sets `android:extractNativeLibs="true"`, and by default renames the package to `<stock>.surfloader` with all package-scoped identifiers rewritten. |
+| Next free `classesN.dex` | Contains only `BootstrapProvider`. Its static initializer calls `System.loadLibrary("surfloader")`; `onCreate` calls the native `start(Context)`. |
+| `lib/arm64-v8a/libsurfloader.so` | Loader + vendored Dobby hooking engine. |
+| `lib/arm64-v8a/libslmod_*.so` | Embedded mods, extracted by Android into the app's read-only `nativeLibraryDir` (executable). |
+| Old `META-INF/*.SF/.RSA/.DSA/.EC/MANIFEST.MF` | Removed before re-signing. |
+
+At process start Android constructs the bootstrap provider before the game's
+launcher activity. The loader starts a detached thread, waits for
+`libunity.so` and `libil2cpp.so` (configurable), then `dlopen`s embedded mods
+from `nativeLibraryDir` (and optionally external mods from
+`<data>/surfloader/mods/`). Mods export one C symbol, `sl_mod_entry`, and
+receive a versioned host API (logging, module lookup, symbol lookup, pattern
+scanning, memory patching, inline hooks). See
+[docs/MODDING.md](docs/MODDING.md).
+
+Logs go to logcat tag `SurfLoader` and `<data>/surfloader/loader.log`.
+
+## Building
+
+Requirements (tested in this environment):
+
+- Android SDK with build-tools (36.1.0), platform 36, and NDK r27
+  (`27.3.13750724`)
+- CMake 3.22+ and Ninja (Android SDK CMake 3.31.6 works)
+- JDK 17+ (Java 21 tested) and Python 3.8+
+
+```bash
+# Rebuild everything in order (native -> bootstrap -> manager)
+./scripts/build_all.sh
+
+# Or individually:
+# 1. Build libsurfloader.so and libslmod_demo.so -> dist/arm64-v8a/
+./scripts/build_native.sh
+
+# 2. Build dist/bootstrap.dex (javac + d8)
+./scripts/build_bootstrap.sh
+
+# 3. Build the manager APK -> dist/surfloader-manager.apk (debug-signed)
+./scripts/build_manager.sh
+```
+
+Environment overrides: `ANDROID_HOME` (default `/config/android-sdk`),
+`ANDROID_NDK_HOME`, `CMAKE_BIN`, `NINJA_BIN`, `ANDROID_*` knobs in
+`build_bootstrap.sh` (`BUILD_TOOLS_VERSION`, `API_LEVEL`).
+
+## Using the manager (on-device)
+
+Install `dist/surfloader-manager.apk`, allow "Install unknown apps" for
+SurfLoader Manager when prompted, then open the app:
+
+1. **Home** shows the installed companion version, the latest stock Subway
+   Surfers version resolved from APKPure, and stock-cache status.
+2. **Install / Update** opens the installer step screen
+   (Download → Patching → Installing) and runs resolve → download/cache →
+   stage loader/bootstrap/mods → patch manifest/repack → sign → verify →
+   install. Retry/cancel/log export are available from the same screen.
+3. **Import stock APK** (Home → Stock APK) accepts a universal or arm64-v8a
+   stock Subway Surfers APK for offline use; **Clear cache** drops the cached
+   stock APK.
+4. **Mods** (Home → Mods) shows bundled mods (`libslmod_demo.so`) and lets you
+   import extra arm64 `.so` mods, stored under `<files>/mods/` and packaged as
+   `lib/arm64-v8a/libslmod_<name>.so`. Imported names that conflict with a
+   bundled mod are rejected at patch time.
+5. **Settings** covers appearance/theme, update-check interval, install method
+   (PackageManager or Shizuku), log options, and (after 10 taps on About's
+   version) developer options such as the patched package name and downgrade
+   toggle.
+
+The patched app is installed as `com.kiloo.subwaysurf.surfloader`, next to
+the untouched stock game. Launch it from Home. On a new game release, tap
+Install / Update again: the same package ID and persistent signing key are
+reused, so Android updates the existing patched app in place. The WorkManager
+update checker compares APKPure's latest stock version against the installed
+patched app and posts a notification on newer releases (interval configurable
+in Settings → Advanced).
+
+Files kept by the manager (private app storage):
+
+- `<files>/stock/stock.apk` — cached, validated stock APK
+- `<files>/mods/*.so` — imported mods to embed
+- `<files>/signing/signing.p12`, `signing.pass` — persistent RSA-2048 signing key
+- `<cache>/installer/…` — per-run staging and the unified patched APK
+  (wiped on every run / clear cache)
+
+Back up `signing.p12` and `signing.pass` if you want to keep being able to
+update an installed patched app after reinstalling/clearing the manager.
+
+The fork retains Revenge Manager's OSL-3.0 license (`manager/LICENSE`) and
+credits in the About screen. The source of this fork is provided under the same
+license.
+
+> The prebuilt manager APK is debug-signed with Gradle's debug key. For sharing
+> or long-term use, configure your own release signing config.
+
+## Desktop patcher
+
+The Python patcher performs the same injection off-device and signs with a
+JKS/PKCS12 keystore via `zipalign` and `apksigner` from Android build-tools:
+
+```bash
+python3 patcher/surfpatcher.py patch \
+  --input stock.apk \
+  --output patched.apk \
+  --keystore keys/surfloader.jks \
+  --generate-keystore            # first run only; uses keytool
+
+# Useful options:
+#   --package com.example.custom  explicit companion package
+#   --keep-package                keep stock package ID (usually fails to install
+#                                 because stock signature differs)
+#   --no-mods | --mod path/to/libfoo.so
+#   --unsigned                    zipalign only, skip signing
+#   --ks-pass / --key-alias / --key-pass (defaults: surfloader / surfloader / surfloader)
+
+python3 patcher/surfpatcher.py inspect patched.apk
+```
+
+Default mods are every `dist/arm64-v8a/libslmod_*.so`. The output
+`lib/arm64-v8a/libsurfloader.so` and `libslmod_*.so` entries are stored
+uncompressed and aligned to 16 KB (`zipalign -P 16 4`); `resources.arsc` is
+stored uncompressed.
+
+## Tests
+
+```bash
+# Python: AXML round-trip, manifest rename/keep modes, zip repack, zipalign, signing
+python3 -m unittest discover -s tests -v
+
+# Java/Kotlin patcher (JVM unit tests, no device needed)
+cd manager && ANDROID_HOME=/config/android-sdk ./gradlew :app:testDebugUnitTest
+```
+
+Python fixture bytes come from the existing `GamePresence-release.apk` manifest
+and resource table (`tests/fixtures/`), so tests exercise real aapt2-compiled
+AXML rather than only our own writer. `zipalign`, `aapt2`, `keytool`, and
+`apksigner` checks run when those tools are available and are skipped otherwise.
+
+## Updating the loader in the manager
+
+A Gradle `syncLoaderAssets` task stages only `dist/bootstrap.dex` and
+`dist/arm64-v8a/{libsurfloader.so,libslmod_*.so}` into the manager's assets
+(so `dist/surfloader-manager.apk` is never embedded into the next build).
+After rebuilding the loader binaries or `dist/bootstrap.dex`, rerun
+`./scripts/build_manager.sh` and reinstall the manager. Rebuild the patched
+game APK from the cached stock APK so the new loader binaries are injected.
+
+## Limitations and caveats
+
+- **Not yet validated on the live game/device.** The synthetic end-to-end flow,
+  AXML/manifest rewrite, zip alignment, signatures, and patching of a real
+  Subway Surfers 3.73.1 APK are verified; actual Unity/IL2CPP startup timing,
+  16 KB page devices, PackageInstaller/Shizuku behavior on OEM ROMs, and
+  on-device runtime of the pure-Java patcher/signing stack still need physical
+  arm64 device testing.
+- **Stock APK source.** Updates are resolved from APKPure's public endpoint,
+  which may change, rate-limit, or serve a different version than expected.
+  The manager validates the downloaded APK and compares manifest versions;
+  manual stock APK import is the fallback.
+- **Fork provenance.** `manager/` is a modified fork of Revenge Manager;
+  Discord/LSPatch integrations were removed and the installer/preferences were
+  retargeted. Revenge Manager's OSL-3.0 license and attribution must be kept
+  when redistributing.
+- **Target is arm64-v8a only.** The loader and mods reject other ABIs.
+- **Package rename is best-effort.** Rewriting package-scoped manifest names
+  (relative components, authorities, declared permissions and references,
+  task affinity, process names, `<queries><package>`, instrumentation target)
+  may miss game-specific hardcoded assumptions. Use `--keep-package` on the
+  desktop patcher if you have a matching-signature setup; side-by-side
+  companion mode otherwise.
+- **External mods under `<data>/surfloader/mods/` are best-effort.** Android
+  10+ SELinux/W^X restrictions can block `dlopen` from app data; embedded mods
+  in `lib/arm64-v8a/` are the reliable path and are what the manager uses.
+- **Signing key security.** The generated key and password live in the
+  manager's private app data. Anyone with that key (or root access to the
+  device) can sign updates accepted by the patched app.
+- **Game updates.** A game update that changes native layout, adds
+  anti-tamper/integrity checks, or changes Unity internals may require loader
+  and mod updates. Signature checks or SafetyNet/Play Integrity-style checks
+  may fail for a modified APK.
+- **Legal/ToS.** Use only with APKs you legally own, for personal use. Modifying
+  Subway Surfers may violate its terms of service and can result in account
+  bans. Do not redistribute patched APKs, stock game code, or assets. This
+  project ships no game code and no bypasses for server-side or purchase
+  checks.
