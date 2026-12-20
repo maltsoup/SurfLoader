@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -107,6 +108,11 @@ class PatcherTest(unittest.TestCase):
         self.assertEqual(zf.getinfo("lib/arm64-v8a/libslmod_demo.so").compress_type, zipfile.ZIP_STORED)
         self.assertEqual(zf.getinfo("resources.arsc").compress_type, zipfile.ZIP_STORED)
 
+        # resources.arsc must carry the renamed package or Unity's
+        # getIdentifier(..., getPackageName()) lookups return 0 and crash.
+        arsc = zf.read("resources.arsc")
+        self.assertEqual(sp.read_resources_package_name(arsc), "com.gamepresence.surfloader")
+
         # Original unrelated entries survive; stale signatures are removed.
         names = set(zf.namelist())
         self.assertIn("classes.dex", names)
@@ -156,6 +162,70 @@ class PatcherTest(unittest.TestCase):
         doc2 = parse_axml(zipfile.ZipFile(out2).read("AndroidManifest.xml"))
         self.assertEqual(doc2.root.first("application").children[0].get_string("authorities"),
                          "com.example.custom.bootstrap")
+
+        with zipfile.ZipFile(out) as zf:
+            self.assertEqual(sp.read_resources_package_name(zf.read("resources.arsc")), "com.gamepresence")
+        with zipfile.ZipFile(out2) as zf:
+            self.assertEqual(sp.read_resources_package_name(zf.read("resources.arsc")), "com.example.custom")
+
+    def test_packages_asset_identifiers_and_resources_arsc(self):
+        env_build = json.dumps({
+            "id": "store",
+            "amazonApplicationIdentifier": "com.gamepresence",
+            "androidApplicationIdentifier": "com.gamepresence",
+            "iosApplicationIdentifier": "com.gamepresence.ios",
+        }).encode("utf-8")
+        google_services = (
+            '{\r\n  "client": [{\r\n    "client_info": {\r\n'
+            '      "android_client_info": {\r\n'
+            '        "package_name": "com.gamepresence"\r\n'
+            '      }\r\n    }\r\n  }]\r\n}'
+        ).encode("utf-8")
+        stock = make_stock_apk(self.tmp / "stock.apk", extra_entries=[
+            (sp.ENVIRONMENT_BUILD_ENTRY, env_build),
+            (sp.GOOGLE_SERVICES_DESKTOP_ENTRY, google_services),
+        ])
+        out = self.tmp / "patched.apk"
+        self._patch(stock, out, mods=[])
+
+        with zipfile.ZipFile(out) as zf:
+            parsed_env = json.loads(zf.read(sp.ENVIRONMENT_BUILD_ENTRY))
+            self.assertEqual(parsed_env["androidApplicationIdentifier"],
+                             "com.gamepresence.surfloader")
+            self.assertEqual(parsed_env["amazonApplicationIdentifier"], "com.gamepresence")
+            self.assertEqual(parsed_env["iosApplicationIdentifier"], "com.gamepresence.ios")
+            parsed_google = json.loads(zf.read(sp.GOOGLE_SERVICES_DESKTOP_ENTRY))
+            self.assertEqual(parsed_google["client"][0]["client_info"]["android_client_info"]["package_name"],
+                             "com.gamepresence.surfloader")
+            self.assertEqual(sp.read_resources_package_name(zf.read("resources.arsc")),
+                             "com.gamepresence.surfloader")
+        # assets stay stored/uncompressed like the stock Unity assets
+        with zipfile.ZipFile(out) as zf:
+            self.assertEqual(zf.getinfo(sp.ENVIRONMENT_BUILD_ENTRY).compress_type, zipfile.ZIP_STORED)
+
+    def test_resources_arsc_validation(self):
+        fixture = (FIXTURES_DIR / "gamepresence-resources.arsc").read_bytes()
+        self.assertEqual(sp.read_resources_package_name(fixture), "com.gamepresence")
+        patched = sp.patch_resources_arsc(fixture, "com.gamepresence", "com.example.newpkg")
+        self.assertEqual(sp.read_resources_package_name(patched), "com.example.newpkg")
+        self.assertEqual(len(patched), len(fixture))
+        self.assertEqual(sp.patch_resources_arsc(fixture, "com.gamepresence", "com.gamepresence"), fixture)
+        with self.assertRaises(sp.PatchError):
+            sp.patch_resources_arsc(fixture, "com.nonexistent", "com.example.newpkg")
+        with self.assertRaises(sp.PatchError):
+            sp.patch_resources_arsc(fixture, "com.gamepresence", "x" * 128)
+        with self.assertRaises(sp.PatchError):
+            sp.patch_resources_arsc(b"short", "com.gamepresence", "com.example.newpkg")
+
+        # A stock APK without resources.arsc must be rejected.
+        stock = make_stock_apk(self.tmp / "stock.apk")
+        rebuilt = self.tmp / "noarsc.apk"
+        with zipfile.ZipFile(stock) as zin, zipfile.ZipFile(rebuilt, "w") as zout:
+            for info in zin.infolist():
+                if info.filename != "resources.arsc":
+                    zout.writestr(info, zin.read(info))
+        with self.assertRaises(sp.PatchError):
+            self._patch(rebuilt, self.tmp / "out.apk", mods=[])
 
     def test_default_mods_and_no_mods(self):
         stock = make_stock_apk(self.tmp / "stock.apk")

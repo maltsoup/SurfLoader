@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -152,6 +154,102 @@ def _next_dex_entry(names: Iterable[str]) -> str:
     return "classes.dex" if (highest == 0) else "classes%d.dex" % (highest + 1)
 
 
+RESOURCES_ENTRY = "resources.arsc"
+ENVIRONMENT_BUILD_ENTRY = "assets/environments/environment_build.json"
+GOOGLE_SERVICES_DESKTOP_ENTRY = "assets/google-services-desktop.json"
+
+_CHUNK_RES_TABLE = 0x0002
+_CHUNK_RES_TABLE_PACKAGE = 0x0200
+_PACKAGE_HEADER_SIZE = 288
+_PACKAGE_NAME_OFFSET = 12
+_PACKAGE_NAME_BYTES = 128 * 2
+
+
+def patch_resources_arsc(data: bytes, old_package: str, new_package: str) -> bytes:
+    """Rename the application package inside resources.arsc.
+
+    Unity resolves resources via getIdentifier(name, type, getPackageName());
+    if ResTable_package.name still holds the stock package while the manifest
+    uses the companion package, lookup returns 0 and Unity's player crashes
+    with Resources$NotFoundException. The package name field is a fixed
+    128-char UTF-16LE array, so the replacement does not resize the chunk.
+    """
+    if old_package == new_package:
+        return data
+    if len(new_package) >= 128:
+        raise PatchError("package name is too long for resources.arsc: %s" % new_package)
+    if len(data) < 12:
+        raise PatchError("resources.arsc is truncated")
+    table_type, header_size, _table_size, _package_count = struct.unpack_from("<HHII", data, 0)
+    if table_type != _CHUNK_RES_TABLE or header_size < 12 or header_size > len(data):
+        raise PatchError("resources.arsc has an invalid table header")
+
+    out = bytearray(data)
+    replacement = new_package.encode("utf-16le")
+    patched = False
+    offset = header_size
+    while offset + 8 <= len(out):
+        chunk_type, chunk_header_size, chunk_size = struct.unpack_from("<HHI", out, offset)
+        if chunk_header_size < 8 or chunk_size < chunk_header_size or offset + chunk_size > len(out):
+            raise PatchError("resources.arsc contains a truncated or invalid chunk")
+        if chunk_type == _CHUNK_RES_TABLE_PACKAGE:
+            if chunk_size < _PACKAGE_HEADER_SIZE:
+                raise PatchError("resources.arsc package chunk is truncated")
+            name_start = offset + _PACKAGE_NAME_OFFSET
+            raw = bytes(out[name_start:name_start + _PACKAGE_NAME_BYTES])
+            name = raw.decode("utf-16le", "ignore").split("\x00", 1)[0]
+            if name == old_package:
+                out[name_start:name_start + _PACKAGE_NAME_BYTES] = (
+                    replacement + b"\x00" * (_PACKAGE_NAME_BYTES - len(replacement))
+                )
+                patched = True
+        offset += chunk_size
+    if not patched:
+        raise PatchError("resources.arsc has no package named %s" % old_package)
+    return bytes(out)
+
+
+def read_resources_package_name(data: bytes) -> Optional[str]:
+    """Returns the first ResTable_package.name in resources.arsc."""
+    if len(data) < 12:
+        return None
+    table_type, header_size = struct.unpack_from("<HH", data, 0)
+    if table_type != _CHUNK_RES_TABLE or header_size < 12 or header_size > len(data):
+        return None
+    offset = header_size
+    while offset + 8 <= len(data):
+        chunk_type, chunk_header_size, chunk_size = struct.unpack_from("<HHI", data, offset)
+        if chunk_header_size < 8 or chunk_size < chunk_header_size or offset + chunk_size > len(data):
+            return None
+        if chunk_type == _CHUNK_RES_TABLE_PACKAGE and chunk_size >= _PACKAGE_HEADER_SIZE:
+            start = offset + _PACKAGE_NAME_OFFSET
+            raw = data[start:start + _PACKAGE_NAME_BYTES]
+            return raw.decode("utf-16le", "ignore").split("\x00", 1)[0]
+        offset += chunk_size
+    return None
+
+
+def _replace_json_string_value(text: str, key: str, old_value: str, new_value: str) -> str:
+    pattern = re.compile(r'("%s"\s*:\s*")%s(")' % (re.escape(key), re.escape(old_value)))
+    return pattern.sub(lambda m: m.group(1) + new_value + m.group(2), text)
+
+
+def patch_packaged_asset(name: str, data: bytes, old_package: str, new_package: str) -> bytes:
+    """Keep Unity environment / Firebase identifiers in sync with the new package."""
+    if old_package == new_package:
+        return data
+    text = data.decode("utf-8")
+    if name == ENVIRONMENT_BUILD_ENTRY:
+        patched = _replace_json_string_value(text, "androidApplicationIdentifier", old_package, new_package)
+    elif name == GOOGLE_SERVICES_DESKTOP_ENTRY:
+        patched = _replace_json_string_value(text, "package_name", old_package, new_package)
+    else:
+        return data
+    if patched == text:
+        return data
+    return patched.encode("utf-8")
+
+
 def _select_default_mods(dist: Path) -> List[Path]:
     """Bundled mods shipped by default (none unless explicitly staged)."""
     lib_dir = dist / "bundled-mods" / "arm64-v8a"
@@ -263,6 +361,8 @@ def build_patched_apk(
             raise PatchError("input is not an APK (AndroidManifest.xml missing)")
         if "classes.dex" not in name_set:
             raise PatchError("input APK has no classes.dex")
+        if RESOURCES_ENTRY not in name_set:
+            raise PatchError("input APK has no resources.arsc")
         if not any(n.startswith(EMBEDDED_LIB_DIR) for n in names):
             raise PatchError("input APK has no lib/arm64-v8a/ libraries; use a universal or arm64-v8a base APK")
         if EMBEDDED_LIB_DIR + LOADER_LIB_NAME in name_set or any(
@@ -276,6 +376,9 @@ def build_patched_apk(
         raw_manifest = zin.read("AndroidManifest.xml")
         manifest_bytes, report, stock_package = _patch_manifest_bytes(
             raw_manifest, new_package=new_package, allow_keep_package=keep_package
+        )
+        arsc_bytes = patch_resources_arsc(
+            zin.read(RESOURCES_ENTRY), stock_package, report.new_package
         )
 
         temp_fd, temp_name = tempfile.mkstemp(prefix=".surfloader-", suffix=".apk", dir=str(output_apk.parent))
@@ -292,6 +395,10 @@ def build_patched_apk(
                     if name.startswith("lib/") and not name.startswith(EMBEDDED_LIB_DIR):
                         continue
                     data = zin.read(info)
+                    if name == RESOURCES_ENTRY:
+                        data = arsc_bytes
+                    elif name in (ENVIRONMENT_BUILD_ENTRY, GOOGLE_SERVICES_DESKTOP_ENTRY):
+                        data = patch_packaged_asset(name, data, stock_package, report.new_package)
                     is_stored = info.compress_type == zipfile.ZIP_STORED
                     if name.endswith(".arsc"):
                         is_stored = True
@@ -544,7 +651,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "inspect":
         return cmd_inspect(args)
     if args.command == "version":
-        print("SurfLoader patcher 0.1.0")
+        print("SurfLoader patcher 0.1.5")
         return 0
     parser.print_help()
     return 2

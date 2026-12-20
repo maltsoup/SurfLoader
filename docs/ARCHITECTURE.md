@@ -59,7 +59,9 @@ embedded in patched APKs by default; the example mod's experimental
 | `classesN.dex` | deflated | n/a | Bootstrap DEX; `N` is the next free index (`_next_dex_entry` / `nextDexEntry`) |
 | `lib/arm64-v8a/libsurfloader.so` | stored | 16 KB | Loader + Dobby |
 | `lib/arm64-v8a/libslmod_<name>.so` | stored | 16 KB | Embedded mods |
-| `resources.arsc` | stored | 4 bytes | Forced uncompressed if input was deflated |
+| `resources.arsc` | stored | 4 bytes | Forced uncompressed if input was deflated; `ResTable_package.name` renamed to the companion package |
+| `assets/environments/environment_build.json` | preserved | preserved | `androidApplicationIdentifier` updated to the companion package |
+| `assets/google-services-desktop.json` | preserved | preserved | `package_name` updated to the companion package |
 | everything else | preserved | preserved/realigned | Signature files removed |
 
 Embedded mod entry naming: a mod file `foo.so` or `libfoo.so` becomes
@@ -75,6 +77,20 @@ supported as best-effort only (app data files are generally not executable).
 `extractNativeLibs=true` is forced by both patchers so the native library is
 extracted and available to `System.loadLibrary`/`dlopen` on every supported
 Android version.
+
+### Resources and packaged identifiers
+
+Renaming only `AndroidManifest.xml` is not sufficient for Unity/SDK code that
+calls `Context.getPackageName()` and then resolves resources with
+`Resources.getIdentifier(name, type, packageName)`: the lookup is performed
+against `ResTable_package.name` in `resources.arsc`, returns `0` when it still
+contains the stock package, and Unity's player initialization then calls
+`Resources.getString(0)` and crashes with `Resources$NotFoundException`.
+Both patchers therefore rewrite the fixed 128-char UTF-16LE package name in the
+`RES_TABLE_PACKAGE_TYPE` chunk of `resources.arsc` (same byte length, zero
+padded), and keep `assets/environments/environment_build.json` and
+`assets/google-services-desktop.json` identifier fields in sync with the new
+package. In keep-package mode these transformations are skipped.
 
 ## 3. Manifest patching
 

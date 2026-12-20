@@ -69,6 +69,17 @@ public class RealStockApkIntegrationTest {
                 assertEquals(ZipEntry.STORED, zf.getEntry("resources.arsc").getMethod());
                 assertEquals(ZipEntry.STORED,
                         zf.getEntry("lib/arm64-v8a/libsurfloader.so").getMethod());
+                assertEquals("com.kiloo.subwaysurf.surfloader",
+                        ResourcesPatcher.readPackageName(readAll(zf.getInputStream(zf.getEntry("resources.arsc")))));
+                byte[] envAsset = readAll(zf.getInputStream(
+                        zf.getEntry("assets/environments/environment_build.json")));
+                String envText = new String(envAsset, java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(envText.contains(
+                        "\"androidApplicationIdentifier\":\"com.kiloo.subwaysurf.surfloader\""));
+                byte[] googleAsset = readAll(zf.getInputStream(
+                        zf.getEntry("assets/google-services-desktop.json")));
+                String googleText = new String(googleAsset, java.nio.charset.StandardCharsets.UTF_8);
+                assertTrue(googleText.contains("\"package_name\": \"com.kiloo.subwaysurf.surfloader\""));
 
                 Enumeration<? extends ZipEntry> entries = zf.entries();
                 boolean hasArm64 = false;

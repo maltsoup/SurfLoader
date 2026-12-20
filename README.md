@@ -81,6 +81,8 @@ and differs from the stock APK only by:
 | Change | Purpose |
 | --- | --- |
 | `AndroidManifest.xml` patched in binary AXML | Adds unexported `<provider android:name="dev.surfloader.bootstrap.BootstrapProvider" android:authorities="<newPackage>.bootstrap" .../>` as the **first child** of `<application>`, sets `android:extractNativeLibs="true"`, and by default renames the package to `<stock>.surfloader`. Declared permissions, old-package-prefixed identifiers, and provider authorities are rewritten/namespaced so the patched app can coexist with the stock app; empty `taskAffinity` and colon-prefixed private names are preserved. |
+| `resources.arsc` package name | Renamed to match the companion manifest package (fixed 128-char UTF-16LE field, stored uncompressed and 4-byte aligned) so Unity/SDK `getIdentifier(..., getPackageName())` lookups still resolve. Otherwise Unity crashes during player startup with `Resources$NotFoundException`. |
+| Packaged asset identifiers | `assets/environments/environment_build.json` (`androidApplicationIdentifier`) and `assets/google-services-desktop.json` (`package_name`) are kept in sync with the companion package. |
 | Next free `classesN.dex` | Contains only `BootstrapProvider` (DEX 037 for minSdk 24). `onCreate` lazily loads `libsurfloader.so` inside `try/catch(Throwable)` and calls native `start(Context)`; a load/start failure logs and lets the game continue. |
 | `lib/arm64-v8a/libsurfloader.so` | Loader + vendored Dobby hooking engine (16 KB LOAD-aligned, built for API 24). |
 | `lib/arm64-v8a/libslmod_*.so` | Embedded mods, extracted by Android into the app's read-only `nativeLibraryDir` (executable). None are embedded by default. |
@@ -208,7 +210,9 @@ Default mods come from `dist/bundled-mods/arm64-v8a/libslmod_*.so` (none are
 present by default; pass `--mod dist/arm64-v8a/libslmod_demo.so` to embed the
 example). The output `lib/arm64-v8a/libsurfloader.so` and `libslmod_*.so`
 entries are stored uncompressed and aligned to 16 KB (`zipalign -P 16 4`);
-`resources.arsc` is stored uncompressed.
+`resources.arsc` is stored uncompressed and its package name is renamed to the
+patched package; Unity environment and Google-services package identifiers in
+packaged assets are updated as well (leaving Amazon/iOS identifiers untouched).
 
 ## Tests
 
@@ -256,10 +260,13 @@ loader binaries are injected.
 - **Target is arm64-v8a only.** The loader and mods reject other ABIs.
 - **Package rename is best-effort.** Rewriting package-scoped manifest names
   (relative components, authorities, declared permissions and references,
-  task affinity, process names, `<queries><package>`, instrumentation target)
-  may miss game-specific hardcoded assumptions. Use `--keep-package` on the
-  desktop patcher if you have a matching-signature setup; side-by-side
-  companion mode otherwise.
+  task affinity, process names, `<queries><package>`, instrumentation target),
+  the `resources.arsc` package name, and packaged environment/Google-services
+  identifiers covers the standard Unity launch path. Game-specific hardcoded
+  assumptions (for example `BuildDetails` integrity reports or store links
+  embedded in `global-metadata.dat`) may still notice the different package
+  name. Use `--keep-package` on the desktop patcher if you have a
+  matching-signature setup; side-by-side companion mode otherwise.
 - **External mods under `<data>/surfloader/mods/` are best-effort.** Android
   10+ SELinux/W^X restrictions can block `dlopen` from app data; embedded mods
   in `lib/arm64-v8a/` are the reliable path and are what the manager uses.

@@ -137,6 +137,13 @@ public class ApkPatcherTest {
                 put(zos, "lib/armeabi-v7a/libdummy.so", fakeArm64Elf(), true);
             }
             put(zos, "resources.arsc", resource("/gamepresence-resources.arsc"), false);
+            put(zos, "assets/environments/environment_build.json",
+                    ("{\"amazonApplicationIdentifier\":\"com.gamepresence\","
+                            + "\"androidApplicationIdentifier\":\"com.gamepresence\"}")
+                            .getBytes(StandardCharsets.UTF_8), true);
+            put(zos, "assets/google-services-desktop.json",
+                    "{\r\n  \"client\": [{\"android_client_info\": {\"package_name\": \"com.gamepresence\"}}]\r\n}"
+                            .getBytes(StandardCharsets.UTF_8), true);
             put(zos, "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n".getBytes(StandardCharsets.UTF_8), false);
             put(zos, "META-INF/CERT.SF", "Signature-Version: 1.0\n".getBytes(StandardCharsets.UTF_8), false);
             put(zos, "META-INF/CERT.RSA", "not really a signature".getBytes(StandardCharsets.UTF_8), false);
@@ -209,6 +216,17 @@ public class ApkPatcherTest {
             assertArrayEquals(Files.readAllBytes(demoMod().toPath()),
                     readAll(zf.getInputStream(modEntry)));
             assertEquals(ZipEntry.STORED, zf.getEntry("resources.arsc").getMethod());
+            assertEquals("com.gamepresence.surfloader",
+                    ResourcesPatcher.readPackageName(readAll(zf.getInputStream(zf.getEntry("resources.arsc")))));
+            String envJson = new String(readAll(zf.getInputStream(
+                    zf.getEntry("assets/environments/environment_build.json"))), StandardCharsets.UTF_8);
+            assertTrue(envJson.contains("\"androidApplicationIdentifier\":\"com.gamepresence.surfloader\""));
+            assertTrue(envJson.contains("\"amazonApplicationIdentifier\":\"com.gamepresence\""));
+            String googleJson = new String(readAll(zf.getInputStream(
+                    zf.getEntry("assets/google-services-desktop.json"))), StandardCharsets.UTF_8);
+            assertTrue(googleJson.contains("\"package_name\": \"com.gamepresence.surfloader\""));
+            assertTrue(googleJson.contains("\r\n"));
+            assertEquals(ZipEntry.STORED, zf.getEntry("assets/environments/environment_build.json").getMethod());
 
             // Stale JAR signatures are dropped; unrelated metadata stays.
             Set<String> names = entryNames(out);
@@ -292,6 +310,11 @@ public class ApkPatcherTest {
         Axml.Element provider = (Axml.Element) Axml.parse(readEntry(kept, "AndroidManifest.xml"))
                 .root.first("application").children.get(0);
         assertEquals("com.gamepresence.bootstrap", provider.getString("authorities"));
+        assertEquals("com.gamepresence",
+                ResourcesPatcher.readPackageName(readEntry(kept, "resources.arsc")));
+        String keptEnv = new String(readEntry(kept, "assets/environments/environment_build.json"),
+                StandardCharsets.UTF_8);
+        assertTrue(keptEnv.contains("\"androidApplicationIdentifier\":\"com.gamepresence\""));
 
         File custom = new File(tmp.getRoot(), "custom.apk");
         ApkPatcher.Result r2 = ApkPatcher.patch(
@@ -302,6 +325,12 @@ public class ApkPatcherTest {
         assertEquals("com.example.custom.bootstrap",
                 ((Axml.Element) Axml.parse(readEntry(custom, "AndroidManifest.xml"))
                         .root.first("application").children.get(0)).getString("authorities"));
+        assertEquals("com.example.custom",
+                ResourcesPatcher.readPackageName(readEntry(custom, "resources.arsc")));
+        String customEnv = new String(readEntry(custom, "assets/environments/environment_build.json"),
+                StandardCharsets.UTF_8);
+        assertTrue(customEnv.contains("\"androidApplicationIdentifier\":\"com.example.custom\""));
+        assertTrue(customEnv.contains("\"amazonApplicationIdentifier\":\"com.gamepresence\""));
     }
 
     @Test

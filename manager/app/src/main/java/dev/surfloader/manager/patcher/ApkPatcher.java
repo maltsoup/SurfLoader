@@ -195,41 +195,66 @@ public final class ApkPatcher {
             result.manifestReport = report;
             byte[] patchedManifest = Axml.serialize(doc);
 
+            notifyProgress(listener, "Patching resources and packaged assets");
+            // resources.arsc must be uncompressed and 4-byte aligned so the
+            // platform resource loader can mmap it, and its ResTable_package
+            // name must match the renamed manifest package or
+            // getIdentifier(..., getPackageName()) returns 0 (Unity crashes
+            // with Resources$NotFoundException during player startup).
+            byte[] arscBytes;
+            Map<String, AssetReplacement> patchedAssets = new LinkedHashMap<>();
+            try (ZipArchive stockArchive = new ZipArchive(stockApk)) {
+                ByteBuffer content = stockArchive.getContent(ResourcesPatcher.RESOURCES_ENTRY);
+                if (content == null) {
+                    throw new PatchException("input APK has no resources.arsc");
+                }
+                arscBytes = new byte[content.remaining()];
+                content.get(arscBytes);
+
+                for (String assetName : new String[]{
+                        ResourcesPatcher.ENVIRONMENT_BUILD_ENTRY,
+                        ResourcesPatcher.GOOGLE_SERVICES_DESKTOP_ENTRY}) {
+                    if (!nameSet.contains(assetName)) {
+                        continue;
+                    }
+                    ByteBuffer assetBuf = stockArchive.getContent(assetName);
+                    if (assetBuf == null) {
+                        continue;
+                    }
+                    byte[] original = new byte[assetBuf.remaining()];
+                    assetBuf.get(original);
+                    byte[] patched = ResourcesPatcher.patchAsset(
+                            assetName, original, stockPackage, newPackage);
+                    if (patched != original) {
+                        com.android.zipflinger.Entry stockAsset = stockEntries.get(assetName);
+                        boolean compressed = stockAsset != null && stockAsset.isCompressed();
+                        patchedAssets.put(assetName, new AssetReplacement(patched, compressed));
+                    }
+                }
+            }
+            if (!newPackage.equals(stockPackage)) {
+                arscBytes = ResourcesPatcher.patchPackageName(arscBytes, stockPackage, newPackage);
+            }
+
             notifyProgress(listener, "Repacking APK");
             // Build the output archive from an empty ZIP. Unchanged entries are
             // streamed (not recompressed) via ZipSource; new/replaced entries
             // are added explicitly. Stale v1 signatures and the old manifest
             // are dropped.
             writeEmptyZip(work);
-            boolean recompressArsc = false;
-            byte[] arscBytes = null;
-            com.android.zipflinger.Entry arscEntry = stockEntries.get("resources.arsc");
-            if (arscEntry != null && arscEntry.isCompressed()) {
-                // resources.arsc must be uncompressed and 4-byte aligned so it
-                // can be mmap'ed by the platform resource loader.
-                recompressArsc = true;
-                try (ZipArchive stockArchive = new ZipArchive(stockApk)) {
-                    ByteBuffer content = stockArchive.getContent("resources.arsc");
-                    if (content != null) {
-                        arscBytes = new byte[content.remaining()];
-                        content.get(arscBytes);
-                    }
-                }
-            }
-
             com.android.zipflinger.ZipSource source = new com.android.zipflinger.ZipSource(stockApk.toPath());
             for (Map.Entry<String, com.android.zipflinger.Entry> stockEntry : stockEntries.entrySet()) {
                 String name = stockEntry.getKey();
-                if (name.equals("AndroidManifest.xml") || isSignatureFile(name)) {
+                if (name.equals("AndroidManifest.xml")
+                        || name.equals(ResourcesPatcher.RESOURCES_ENTRY)
+                        || patchedAssets.containsKey(name)
+                        || isSignatureFile(name)) {
                     continue;
                 }
                 // The patched app targets arm64-v8a only. Dropping other ABI
                 // libraries keeps the output (and installer copy) much smaller
                 // for universal stock APKs.
                 if (name.startsWith("lib/") && !name.startsWith(EMBEDDED_LIB_DIR)) {
-                    continue;
-                }
-                if (name.equals("resources.arsc") && recompressArsc) {
                     continue;
                 }
                 long alignment = 0L;
@@ -242,10 +267,18 @@ public final class ApkPatcher {
             }
             try (ZipArchive outArchive = new ZipArchive(work.toFile())) {
                 outArchive.add(source);
-                if (recompressArsc && arscBytes != null) {
-                    BytesSource arscSource = new BytesSource(arscBytes, "resources.arsc", 0);
-                    arscSource.align(4);
-                    outArchive.add(arscSource);
+                BytesSource arscSource =
+                        new BytesSource(arscBytes, ResourcesPatcher.RESOURCES_ENTRY, 0);
+                arscSource.align(4);
+                outArchive.add(arscSource);
+                for (Map.Entry<String, AssetReplacement> entry : patchedAssets.entrySet()) {
+                    AssetReplacement replacement = entry.getValue();
+                    BytesSource assetSource = new BytesSource(
+                            replacement.data, entry.getKey(), replacement.compressed ? 6 : 0);
+                    if (!replacement.compressed) {
+                        assetSource.align(4);
+                    }
+                    outArchive.add(assetSource);
                 }
                 outArchive.add(new BytesSource(patchedManifest, "AndroidManifest.xml", 6));
                 outArchive.add(new BytesSource(bootstrapDex, dexEntry, 6));
@@ -274,6 +307,16 @@ public final class ApkPatcher {
             return result;
         } finally {
             Files.deleteIfExists(work);
+        }
+    }
+
+    private static final class AssetReplacement {
+        final byte[] data;
+        final boolean compressed;
+
+        AssetReplacement(byte[] data, boolean compressed) {
+            this.data = data;
+            this.compressed = compressed;
         }
     }
 
