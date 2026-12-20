@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -18,7 +19,10 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
 
-class ManagerApplication : Application() {
+class ManagerApplication : Application(), Configuration.Provider {
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()
@@ -37,11 +41,13 @@ class ManagerApplication : Application() {
 
         if (prefs.updateDuration != UpdateCheckerDuration.DISABLED) {
             val duration = prefs.updateDuration
-            WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
-                "dev.surfloader.manager.UPDATE_CHECK",
-                ExistingPeriodicWorkPolicy.KEEP,
-                PeriodicWorkRequestBuilder<UpdateWorker>(duration.time, duration.unit).build()
-            )
+            runCatching {
+                WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+                    "dev.surfloader.manager.UPDATE_CHECK",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    PeriodicWorkRequestBuilder<UpdateWorker>(duration.time, duration.unit).build()
+                )
+            }
         }
     }
 

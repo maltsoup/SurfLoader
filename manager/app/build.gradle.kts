@@ -41,7 +41,7 @@ android {
         buildConfigField("String", "UPSTREAM_NAME", "\"Revenge Manager\"")
         buildConfigField("String", "UPSTREAM_REPO", "\"revenge-mod/revenge-manager\"")
         buildConfigField("String", "UPSTREAM_LINK", "\"https://github.com/revenge-mod/revenge-manager\"")
-        buildConfigField("int", "BRAND_COLOR", "${0xFF3DDC84.toInt()}")
+        buildConfigField("int", "BRAND_COLOR", "${0xFFFFB300.toInt()}")
 
         buildConfigField("String", "GIT_BRANCH", "\"${getCurrentBranch()}\"")
         buildConfigField("String", "GIT_COMMIT", "\"${getLatestCommit()}\"")
@@ -121,12 +121,11 @@ android {
     sourceSets["main"].assets.srcDir(loaderAssetsDir)
 
     testOptions {
-        unitTests.isIncludeAndroidResources = false
+        unitTests.isIncludeAndroidResources = true
     }
 
     configurations {
         all {
-            exclude(module = "listenablefuture")
             exclude(module = "error_prone_annotations")
         }
     }
@@ -169,6 +168,8 @@ dependencies {
     implementation("org.bouncycastle:bcutil-jdk18on:1.79")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
 }
 
 fun getCurrentBranch(): String? =

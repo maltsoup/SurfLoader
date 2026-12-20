@@ -21,8 +21,8 @@ import cafe.adriel.voyager.transitions.SlideTransition
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
-        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val version = intent.getStringExtra(Intents.Extras.VERSION)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
