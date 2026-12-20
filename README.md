@@ -41,9 +41,10 @@ obtained.
 > **Status:** the native loader, loader ABI, example mod, bootstrap DEX,
 > desktop patcher, forked manager patcher/signing flow, and unit/integration
 > tests build and pass against synthetic APKs and a real Subway Surfers 3.73.1
-> stock APK. The loader has **not** been run against a live Subway Surfers
-> process or on a physical arm64 device yet. See
-> [Limitations](#limitations-and-caveats) and
+> stock APK. The patched game launches on-device after the `resources.arsc`
+> package-name fix in v0.1.5. The in-game **MODS** button/panel added in v0.1.6
+> is built and statically verified but still needs a live-device smoke test.
+> See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
 > crashes on launch, capture `adb logcat` for `SurfLoader` and the crash
 > stack trace so the root cause can be confirmed.
@@ -58,7 +59,7 @@ SurfLoader/
 │   ├── mods/demo_mod.cpp   Explicit example mod (EGL hook off by default)
 │   └── CMakeLists.txt
 ├── third_party/dobby/      Vendored Dobby (ARM64 inline hooking), locally patched for NDK r27
-├── bootstrap/              Java source for the manifest bootstrap ContentProvider
+├── bootstrap/              Java source for the bootstrap ContentProvider + in-game ModsOverlay
 ├── patcher/                Desktop Python patcher (AXML/manifest/zip/zipalign/apksigner)
 ├── manager/                Fork of revenge-mod/revenge-manager (Compose UI) +
 │                           pure-Java patcher/updater modules, in-tree OSL-3.0 LICENSE
@@ -98,6 +99,19 @@ scanning, memory patching, inline hooks). See
 [docs/MODDING.md](docs/MODDING.md). The example `libslmod_demo.so` is not
 shipped by default: its experimental `eglSwapBuffers` hook is compiled out
 unless built with `SURFLOADER_DEMO_HOOK_EGL=ON`.
+
+### In-game Mods button
+
+Once the loader has started, it attaches a small custom-drawn **MODS** button
+to the game's activity window (top-left by default; drag it anywhere). It is
+drawn in the game's yellow/orange/black style — a cut-corner plaque with a
+star icon and bold lettering — and sits above Unity's home screen alongside
+the game's own UI. Tapping it opens a dark, game-styled panel listing every
+mod SurfLoader loaded for this process (name, version, author, and whether
+`init` succeeded). The button/panel is implemented by the bootstrap DEX
+(`dev.surfloader.bootstrap.ModsOverlay`) with two JNI hooks in
+`libsurfloader.so`; all UI work is marshalled to the Android main thread and
+every failure is caught and logged so it can never crash the game.
 
 Logs go to logcat tag `SurfLoader` and `<data>/surfloader/loader.log`.
 

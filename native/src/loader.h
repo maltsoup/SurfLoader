@@ -44,4 +44,7 @@ void load_external_mods(const std::string& directory);
 
 const std::vector<LoadedMod>& loaded_mods();
 
+// Returns a thread-safe copy of the loaded mod list (used by the in-game UI).
+std::vector<LoadedMod> snapshot_loaded_mods();
+
 }  // namespace sl

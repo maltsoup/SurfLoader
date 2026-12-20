@@ -18,6 +18,7 @@
 #include "jvm.h"
 #include "log.h"
 #include "modules.h"
+#include "ui.h"
 
 namespace sl {
 namespace {
@@ -219,6 +220,10 @@ void run_loader(JNIEnv* env, jobject context) {
         }
     }
     log_write(SL_LOG_INFO, "loader", "startup complete: %zu/%zu mod(s) initialized", initialized, total);
+
+    // Offer the in-game mods button. The Java side marshals to the main
+    // thread, registers activity lifecycle callbacks, and is idempotent.
+    ui::install(env, context);
 }
 
 }  // namespace
@@ -370,6 +375,11 @@ void load_external_mods(const std::string& directory) {
 }
 
 const std::vector<LoadedMod>& loaded_mods() {
+    return g_mods;
+}
+
+std::vector<LoadedMod> snapshot_loaded_mods() {
+    std::lock_guard<std::mutex> lock(g_mods_mutex);
     return g_mods;
 }
 

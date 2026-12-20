@@ -1,0 +1,38 @@
+"""Sanity checks for the staged bootstrap DEX and native loader artifacts."""
+
+from __future__ import annotations
+
+import struct
+import unittest
+from pathlib import Path
+
+from _util import DIST_DIR
+
+
+class ArtifactTest(unittest.TestCase):
+    def test_bootstrap_dex_contains_overlay_classes(self):
+        dex = (DIST_DIR / "bootstrap.dex").read_bytes()
+        self.assertEqual(dex[:8], b"dex\n037\x00")
+        # DEX header file_size is little-endian at offset 32 and must match.
+        self.assertEqual(struct.unpack_from("<I", dex, 32)[0], len(dex))
+        for marker in (
+            b"Ldev/surfloader/bootstrap/BootstrapProvider;",
+            b"Ldev/surfloader/bootstrap/ModsOverlay;",
+            b"nativeListMods",
+            b"ModsButton",
+        ):
+            self.assertIn(marker, dex)
+
+    def test_loader_exports_jni_entry_points(self):
+        so = (DIST_DIR / "arm64-v8a" / "libsurfloader.so").read_bytes()
+        self.assertEqual(so[:4], b"\x7fELF")
+        for symbol in (
+            b"JNI_OnLoad",
+            b"Java_dev_surfloader_bootstrap_BootstrapProvider_start",
+            b"Java_dev_surfloader_bootstrap_ModsOverlay_nativeListMods",
+        ):
+            self.assertIn(symbol, so)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -30,6 +30,11 @@ indefinitely (hooks installed by the mod run on the game's own threads later).
 Do not call `System.load*` or game Java methods that depend on the activity
 having started yet — wait for or hook native entry points instead.
 
+Every loaded mod (with its descriptor `name`, `version`, `author`, and whether
+`init` returned `0`) is listed in the in-game **MODS** panel. The panel is an
+Android view overlay drawn in the game's yellow/orange/black home-screen style;
+it does not touch Unity's UI hierarchy.
+
 ## Minimal mod
 
 ```c

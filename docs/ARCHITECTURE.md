@@ -16,8 +16,11 @@ Android starts process for com.kiloo.subwaysurf.surfloader
   │             └─ JNI_OnLoad stores JavaVM* for the loader thread
   │      onCreate() -> native start(Context), also inside try/catch(Throwable)
   │        └─ Java_dev_surfloader_bootstrap_BootstrapProvider_start
+  │             ├─ sl::ui::init(): caches ModsOverlay class/method
+  │             ├─ sl::ui::install(): registers ActivityLifecycleCallbacks
+  │             │    (on the main thread, before the game activity starts)
   │             └─ sl::start_loader(): promotes Context to a GlobalRef,
-  │                spawns a detached thread, attaches it to the JVM
+  │                  spawns a detached thread, attaches it to the JVM
   │
   ├─ (game) Application / Unity activity starts; libunity.so / libil2cpp.so map
   │
@@ -30,8 +33,11 @@ Android starts process for com.kiloo.subwaysurf.surfloader
        │    appeared: warn and continue.
        ├─ dlopen()s <nativeLibraryDir>/libslmod_*.so (embedded mods)
        ├─ dlopen()s <data>/surfloader/mods/*.so (external mods, if enabled)
-       └─ for each mod: dlsym("sl_mod_entry"), validate descriptor/ABI,
-            call descriptor->init(host_api())
+       ├─ for each mod: dlsym("sl_mod_entry"), validate descriptor/ABI,
+       │    call descriptor->init(host_api())
+       └─ ui::install(): ensures the ModsOverlay is attached; on activity
+            resume the bootstrap Java code adds the MODS button above
+            Unity's content view
 ```
 
 The bootstrap provider is inserted as the **first child of `<application>`**,
@@ -56,7 +62,7 @@ embedded in patched APKs by default; the example mod's experimental
 | Entry | Compression | Alignment | Notes |
 | --- | --- | --- | --- |
 | `AndroidManifest.xml` | deflated | n/a | Patched binary AXML |
-| `classesN.dex` | deflated | n/a | Bootstrap DEX; `N` is the next free index (`_next_dex_entry` / `nextDexEntry`) |
+| `classesN.dex` | deflated | n/a | Bootstrap DEX (`BootstrapProvider`, `ModsOverlay`); `N` is the next free index (`_next_dex_entry` / `nextDexEntry`) |
 | `lib/arm64-v8a/libsurfloader.so` | stored | 16 KB | Loader + Dobby |
 | `lib/arm64-v8a/libslmod_<name>.so` | stored | 16 KB | Embedded mods |
 | `resources.arsc` | stored | 4 bytes | Forced uncompressed if input was deflated; `ResTable_package.name` renamed to the companion package |
@@ -148,7 +154,13 @@ hardcoded provider URIs in native code, or shared-user IDs).
 
 Sources are under `native/src/`:
 
-- `jni_entry.cpp` — `JNI_OnLoad` and the bootstrap `start` entry point.
+- `jni_entry.cpp` — `JNI_OnLoad`, the bootstrap `start` entry point, and
+  `ModsOverlay.nativeListMods()` (returns a snapshot of loaded mods).
+- `ui.cpp` / `ui.h` — caches the bootstrap `ModsOverlay` class and calls its
+  static `install(Context)`; Java registers `ActivityLifecycleCallbacks` and
+  adds a custom-drawn button to `android.R.id.content` on activity resume.
+  Tapping the button opens a panel listing the loaded mods. No game classes or
+  resources are referenced; only Android framework views.
 - `loader.cpp` — loader thread, game-library wait, embedded/external mod scan,
   descriptor validation, init invocation.
 - `api.cpp` / `api.h` — `sl_api` host table exposed to mods.
@@ -344,6 +356,9 @@ into `build/generated/loaderAssets`: `bootstrap.dex`,
 
 - `tests/test_axml.py` — parse/round-trip/determinism on real aapt2 manifest
   fixture, typed values/CDATA, malformed inputs.
+- `tests/test_artifacts.py` — bootstrap DEX is valid DEX 037 and contains
+  `ModsOverlay`/`ModsButton`/`nativeListMods`; `libsurfloader.so` exports the
+  bootstrap and overlay JNI entry points.
 - `tests/test_manifest.py` — provider insertion/order/attributes,
   `extractNativeLibs`, rename of relative components, permissions and
   references, authorities, taskAffinity/process, `<queries>`,
