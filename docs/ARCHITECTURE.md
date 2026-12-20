@@ -191,7 +191,8 @@ default companion package `<stock>.surfloader`; the desktop patcher allows
 
 The manager also carries pure-Java stock-source helpers in
 `manager/app/src/main/java/dev/surfloader/manager/updater/`:
-`StockApkSource` (APKPure endpoint resolution, redirect handling, atomic
+`StockApkSource` (APKPure app metadata API with direct-endpoint fallback,
+redirect handling, atomic
 `.part` download, HTML/truncation rejection), `StockApkValidator` (package
 `com.kiloo.subwaysurf`, `classes.dex`, arm64 Unity libs, not already patched),
 and `StockCache` (private cache path + metadata in `PreferenceManager`).

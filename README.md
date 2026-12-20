@@ -13,8 +13,10 @@ WorkManager update checker.
 
 One-tap flow (Home → **Install / Update**):
 
-1. Resolve the latest stock Subway Surfers APK from APKPure
-   (`https://d.apkpure.com/b/APK/com.kiloo.subwaysurf?version=latest`).
+1. Resolve the latest stock Subway Surfers APK from APKPure's app metadata API
+   (`https://api.pureapk.com/m/v3/cms/app_version?hl=en-US&package_name=com.kiloo.subwaysurf`),
+   selecting the signed arm64 APK link; if that fails it falls back to
+   `https://d.apkpure.com/b/APK/com.kiloo.subwaysurf?version=latest`.
 2. Reuse the cached stock APK when its manifest version already matches;
    otherwise download it atomically and validate it (package
    `com.kiloo.subwaysurf`, `classes.dex`, `lib/arm64-v8a/` with
@@ -226,10 +228,11 @@ game APK from the cached stock APK so the new loader binaries are injected.
   16 KB page devices, PackageInstaller/Shizuku behavior on OEM ROMs, and
   on-device runtime of the pure-Java patcher/signing stack still need physical
   arm64 device testing.
-- **Stock APK source.** Updates are resolved from APKPure's public endpoint,
-  which may change, rate-limit, or serve a different version than expected.
-  The manager validates the downloaded APK and compares manifest versions;
-  manual stock APK import is the fallback.
+- **Stock APK source.** Updates are resolved from APKPure's app metadata API
+  first, then its public download endpoint; either may change, rate-limit, or
+  serve a different version than expected. The manager validates the
+  downloaded APK and compares manifest versions; manual stock APK import is
+  the fallback.
 - **Fork provenance.** `manager/` is a modified fork of Revenge Manager;
   Discord/LSPatch integrations were removed and the installer/preferences were
   retargeted. Revenge Manager's OSL-3.0 license and attribution must be kept

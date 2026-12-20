@@ -135,6 +135,103 @@ public class StockApkSourceTest {
         assertNull(StockApkSource.parseVersion("Subway Surfers.apk"));
     }
 
+    @Test
+    public void parsesApkDownloadUrlFromPureApkResponse() {
+        String xapk = "https://download.pureapk.com/b/XAPK/aaa?_fn=x&c=2";
+        String apk = "https://download.pureapk.com/b/APK/bbb?"
+                + "_fn=U3Vid2F5IFN1cmZlcnNfdjMuNzMuMV9hcGtwdXJlLmNvbS5hcGs&as=1&c=2";
+        byte[] body = protoWithUrl("XAPK", xapk, protoWithUrl("APK", apk, new byte[0]));
+        assertEquals(apk, StockApkSource.parseApkDownloadUrl(body));
+        // Only an XAPK entry is not accepted as a stock APK fallback.
+        assertNull(StockApkSource.parseApkDownloadUrl(
+                protoWithUrl("XAPK", xapk, new byte[0])));
+        assertEquals("Subway Surfers_v3.73.1_apkpure.com.apk",
+                StockApkSource.fileNameFromUrl(apk));
+        assertNull(StockApkSource.fileNameFromUrl("https://example.com/x"));
+    }
+
+    @Test
+    public void resolvesAndDownloadsThroughPureApkApi() throws Exception {
+        String base = startServer();
+        String root = base.substring(0, base.lastIndexOf("/latest"));
+        StockApkSource source = new StockApkSource(base, root + "/api-ok");
+
+        StockApkSource.Latest latest = source.resolveLatest();
+        assertEquals("3.73.1", latest.versionName);
+        assertEquals("Subway Surfers_3.73.1_APKPure.apk", latest.fileName);
+        assertEquals(1300L * 1024L, latest.sizeBytes);
+        assertTrue(latest.finalUrl.contains("/cdn/"));
+        assertTrue(latest.finalUrl.contains("token=api"));
+
+        File dir = Files.createTempDirectory("sl-pureapk-api").toFile();
+        File destination = new File(dir, "stock.apk");
+        source.download(destination, null);
+        assertArrayEquals(syntheticPayload(), Files.readAllBytes(destination.toPath()));
+    }
+
+    @Test
+    public void fallsBackToDirectEndpointWhenApiFails() throws Exception {
+        String base = startServer();
+        String root = base.substring(0, base.lastIndexOf("/latest"));
+        byte[] expected = syntheticPayload();
+        for (String apiPath : new String[]{"/api-403", "/api-no-apk", "/api-dead"}) {
+            StockApkSource source = new StockApkSource(base, root + apiPath);
+            StockApkSource.Latest latest = source.resolveLatest();
+            assertEquals(apiPath, "3.73.1", latest.versionName);
+            assertEquals(apiPath, 1300L * 1024L, latest.sizeBytes);
+
+            File dir = Files.createTempDirectory("sl-stock-fallback").toFile();
+            File destination = new File(dir, "stock.apk");
+            source.download(destination, null);
+            assertArrayEquals(apiPath, expected, Files.readAllBytes(destination.toPath()));
+        }
+    }
+
+    @Test
+    public void reportsBothSourcesWhenAllFail() throws Exception {
+        String base = startServer();
+        String root = base.substring(0, base.lastIndexOf("/latest"));
+        StockApkSource source = new StockApkSource(root + "/missing", root + "/api-403");
+        try {
+            source.resolveLatest();
+            fail("expected resolution failure");
+        } catch (IOException expected) {
+            String message = expected.getMessage();
+            assertTrue(message, message.contains("APKPure API"));
+            assertTrue(message, message.contains("403"));
+            assertTrue(message, message.contains("APKPure download"));
+            assertTrue(message, message.contains("404"));
+        }
+        File dir = Files.createTempDirectory("sl-stock-nofallback").toFile();
+        File destination = new File(dir, "stock.apk");
+        try {
+            source.download(destination, null);
+            fail("expected download failure");
+        } catch (IOException expected) {
+            String message = expected.getMessage();
+            assertTrue(message, message.contains("APKPure API"));
+            assertTrue(message, message.contains("APKPure download"));
+            assertFalse(destination.exists());
+            assertFalse(new File(destination.getPath() + ".part").exists());
+        }
+    }
+
+    private static byte[] protoWithUrl(String type, String url, byte[] tail) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] typeBytes = type.getBytes(StandardCharsets.ISO_8859_1);
+        byte[] urlBytes = url.getBytes(StandardCharsets.ISO_8859_1);
+        out.write(0x42);
+        out.write(typeBytes.length);
+        out.write(typeBytes, 0, typeBytes.length);
+        out.write(0x4A);
+        out.write(0x84);
+        out.write(0x03);
+        out.write(urlBytes, 0, urlBytes.length);
+        out.write(0x00);
+        out.write(tail, 0, tail.length);
+        return out.toByteArray();
+    }
+
     /**
      * Tiny HTTP/1.1 server implemented on a plain ServerSocket so the test
      * compiles against the Android boot classpath (no jdk.httpserver module).
@@ -195,7 +292,26 @@ public class StockApkSourceTest {
                     // ignore
                 }
                 OutputStream out = s.getOutputStream();
-                if (path.equals("/latest")) {
+                String origin = "http://127.0.0.1:" + socket.getLocalPort();
+                if (path.equals("/api-ok")) {
+                    String xapk = origin + "/missing-xapk";
+                    String apk = origin + "/cdn/Subway+Surfers_3.73.1_APKPure.apk"
+                            + "?token=api&_fn=U3Vid2F5IFN1cmZlcnNfdjMuNzMuMV9hcGtwdXJlLmNvbS5hcGs";
+                    byte[] body = protoWithUrl("XAPK", xapk,
+                            protoWithUrl("APK", apk, new byte[0]));
+                    writeResponse(out, 200, "OK",
+                            "Content-Type: application/octet-stream\r\n", body);
+                } else if (path.equals("/api-no-apk")) {
+                    byte[] body = protoWithUrl("XAPK", origin + "/missing-xapk", new byte[0]);
+                    writeResponse(out, 200, "OK",
+                            "Content-Type: application/octet-stream\r\n", body);
+                } else if (path.equals("/api-403")) {
+                    writeResponse(out, 403, "Forbidden", "", new byte[0]);
+                } else if (path.equals("/api-dead")) {
+                    byte[] body = protoWithUrl("APK", origin + "/missing?token=dead", new byte[0]);
+                    writeResponse(out, 200, "OK",
+                            "Content-Type: application/octet-stream\r\n", body);
+                } else if (path.equals("/latest")) {
                     writeResponse(out, 302, "Found",
                             "Location: /cdn/Subway+Surfers_3.73.1_APKPure.apk?token=abc\r\n",
                             new byte[0]);
