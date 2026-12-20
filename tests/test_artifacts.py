@@ -41,6 +41,15 @@ class ArtifactTest(unittest.TestCase):
         ):
             self.assertIn(marker, so)
 
+    def test_slice_hooks_use_per_target_trampolines(self):
+        source = (
+            DIST_DIR.parent / "native" / "src" / "unity_ui.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertIn("g_view_originals[kMaxSliceHooks]", source)
+        self.assertIn("g_destroy_originals[kMaxSliceHooks]", source)
+        self.assertNotIn("g_original_view_fully_shown", source)
+        self.assertNotIn("g_original_destroy", source)
+
 
 if __name__ == "__main__":
     unittest.main()

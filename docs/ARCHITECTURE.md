@@ -38,9 +38,10 @@ Android starts process for com.kiloo.subwaysurf.surfloader
        ├─ for each mod: dlsym("sl_mod_entry"), validate descriptor/ABI,
        │    call descriptor->init(host_api())
        └─ ui::install(): ensures the ModsOverlay activity tracker exists
-          └─ unity_ui::install(): waits for IL2CPP metadata, then hooks the
-               main-menu slice lifecycle and the game's SimpleButton.Clicked
-               to clone the MODS button onto the home screen only
+          └─ unity_ui::install(): waits for the IL2CPP runtime and game
+               assemblies, then hooks the main-menu slice lifecycle and the
+               game's SimpleButton.Clicked to clone the MODS button onto the
+               home screen only
 ```
 
 The bootstrap provider is inserted as the **first child of `<application>`**,
@@ -164,10 +165,13 @@ Sources are under `native/src/`:
   mods dialog from `showPanel()`. `ui::show_panel()` is called from the Unity
   main thread when the native MODS button is tapped.
 - `unity_ui.cpp` / `unity_ui.h` — thin IL2CPP bridge built on the public
-  `il2cpp_*` exports resolved from the mapped `libil2cpp.so`. It hooks the
-  main-menu slice lifecycle (`ViewFullyShown` / `OnDestroy`) and
-  `SimpleButton.Clicked` with Dobby. When the home screen is fully shown it
-  finds the game's Missions bottom-bar `SimpleButton` via
+  `il2cpp_*` exports resolved from the mapped `libil2cpp.so`. It waits briefly
+  for the runtime to initialize and for the game assemblies to register, then
+  hooks the main-menu slice lifecycle (`ViewFullyShown` / `OnDestroy`) and
+  `SimpleButton.Clicked` with Dobby. Every hooked slice class gets its own
+  replacement wrapper and original trampoline, so the original implementation
+  always runs against the correct `this` object. When the home screen is fully
+  shown it finds the game's Missions bottom-bar `SimpleButton` via
   `Object.FindObjectsOfType`, clones it with `Object.Instantiate`, parents the
   clone at the top-right above the bottom bar, clears the cloned click
   delegate, relabels it `MODS`, and intercepts clicks to open the mods dialog.

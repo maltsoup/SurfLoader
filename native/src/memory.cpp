@@ -64,19 +64,19 @@ int patch_memory(void* address, const void* bytes, size_t size) {
 
 int hook_attach(void* target, void* replacement, void** original) {
     if (target == nullptr || replacement == nullptr) return -1;
-    void* trampoline = nullptr;
-    const int rc = DobbyHook(target, replacement, &trampoline);
+    void* local_trampoline = nullptr;
+    void** output = original != nullptr ? original : &local_trampoline;
+    const int rc = DobbyHook(target, replacement, output);
     if (rc != 0) {
         log_write(SL_LOG_ERROR, "hook", "DobbyHook(%p) failed: %d", target, rc);
         return -1;
     }
     // Dobby returns a negative error code or 0 depending on version. Verify a
     // trampoline was actually produced before reporting success.
-    if (trampoline == nullptr) {
+    if (*output == nullptr) {
         log_write(SL_LOG_ERROR, "hook", "DobbyHook(%p) returned no trampoline", target);
         return -1;
     }
-    if (original != nullptr) *original = trampoline;
     return 0;
 }
 

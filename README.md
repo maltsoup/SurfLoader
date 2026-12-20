@@ -45,8 +45,12 @@ obtained.
 > package-name fix in v0.1.5. In v0.1.6 the in-game **MODS** button/panel
 > launched on-device (the button was a custom Android overlay). v0.1.7
 > replaces it with a native Unity button cloned from the game's own bottom
-> bar, visible only on the home screen; it is built and statically verified
-> and still needs a live-device smoke test.
+> bar, visible only on the home screen. v0.1.8 fixes the crash at the end of
+> startup where the shared hook trampoline for the main-menu slice family
+> invoked the wrong slice's `ViewFullyShown`/`OnDestroy`; each hooked slice
+> method now has its own trampoline, and hook installation waits for the
+> IL2CPP runtime and game assemblies to finish initializing. It is built and
+> statically verified and still needs a live-device smoke test.
 > See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
 > crashes on launch, capture `adb logcat` for `SurfLoader` and the crash

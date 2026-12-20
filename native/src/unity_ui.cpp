@@ -116,16 +116,23 @@ using ButtonClickedFn = void (*)(void* self);
 using SliceLifecycleFn = void (*)(void* self);
 
 ButtonClickedFn g_original_clicked = nullptr;
-SliceLifecycleFn g_original_view_fully_shown = nullptr;
-SliceLifecycleFn g_original_destroy = nullptr;
 
 Il2CppObject* g_mods_button = nullptr;
 bool g_missing_source_logged = false;
 
 constexpr size_t kMaxHooks = 16;
+constexpr size_t kMaxSliceHooks = 8;
 void* g_hooked_targets[kMaxHooks] = {};
 void* g_hooked_originals[kMaxHooks] = {};
 size_t g_hooked_count = 0;
+
+// Every hooked slice class needs its own original trampoline. Sharing one
+// pointer across the whole MainMenuSlice family would call the wrong class's
+// implementation with the wrong `this` object and crash the game.
+SliceLifecycleFn g_view_originals[kMaxSliceHooks] = {};
+SliceLifecycleFn g_destroy_originals[kMaxSliceHooks] = {};
+size_t g_view_hook_count = 0;
+size_t g_destroy_hook_count = 0;
 
 std::string read_string(Il2CppObject* object) {
     if (object == nullptr) return {};
@@ -578,21 +585,52 @@ void on_button_clicked(void* self) {
     if (g_original_clicked != nullptr) g_original_clicked(self);
 }
 
-void on_main_menu_fully_shown(void* self) {
-    if (g_original_view_fully_shown != nullptr) g_original_view_fully_shown(self);
+template <size_t Index>
+void on_view_fully_shown_hook(void* self) {
+    SliceLifecycleFn original = g_view_originals[Index];
+    if (original != nullptr) original(self);
     create_button();
 }
 
-void on_main_menu_destroyed(void* self) {
+template <size_t Index>
+void on_destroy_hook(void* self) {
+    SliceLifecycleFn original = g_destroy_originals[Index];
+    if (original != nullptr) original(self);
     g_mods_button = nullptr;
     g_missing_source_logged = false;
-    if (g_original_destroy != nullptr) g_original_destroy(self);
 }
+
+using SliceReplacementFn = void (*)(void*);
+const SliceReplacementFn kViewHookWrappers[kMaxSliceHooks] = {
+    &on_view_fully_shown_hook<0>, &on_view_fully_shown_hook<1>,
+    &on_view_fully_shown_hook<2>, &on_view_fully_shown_hook<3>,
+    &on_view_fully_shown_hook<4>, &on_view_fully_shown_hook<5>,
+    &on_view_fully_shown_hook<6>, &on_view_fully_shown_hook<7>,
+};
+const SliceReplacementFn kDestroyHookWrappers[kMaxSliceHooks] = {
+    &on_destroy_hook<0>, &on_destroy_hook<1>, &on_destroy_hook<2>, &on_destroy_hook<3>,
+    &on_destroy_hook<4>, &on_destroy_hook<5>, &on_destroy_hook<6>, &on_destroy_hook<7>,
+};
 
 void* method_pointer(const void* method_info) {
     if (method_info == nullptr) return nullptr;
     auto* info = reinterpret_cast<const MethodInfo*>(method_info);
     return info->method_pointer != nullptr ? info->method_pointer : info->virtual_method_pointer;
+}
+
+bool target_already_hooked(void* target) {
+    for (size_t i = 0; i < g_hooked_count; ++i) {
+        if (g_hooked_targets[i] == target) return true;
+    }
+    return false;
+}
+
+void record_hook(void* target, void* original) {
+    if (g_hooked_count < kMaxHooks) {
+        g_hooked_targets[g_hooked_count] = target;
+        g_hooked_originals[g_hooked_count] = original;
+        ++g_hooked_count;
+    }
 }
 
 bool hook_unique(const void* method_info, void* replacement, void** original, const char* name) {
@@ -601,21 +639,46 @@ bool hook_unique(const void* method_info, void* replacement, void** original, co
         log_write(SL_LOG_WARN, "unity_ui", "%s has no native method pointer", name);
         return false;
     }
-    for (size_t i = 0; i < g_hooked_count; ++i) {
-        if (g_hooked_targets[i] == target) {
-            if (original != nullptr) *original = g_hooked_originals[i];
-            return true;
+    if (target_already_hooked(target)) {
+        for (size_t i = 0; i < g_hooked_count; ++i) {
+            if (g_hooked_targets[i] == target) {
+                if (original != nullptr) *original = g_hooked_originals[i];
+                return true;
+            }
         }
+        return true;
+    }
+    if (g_hooked_count >= kMaxHooks) {
+        log_write(SL_LOG_WARN, "unity_ui", "hook table full; skipping %s", name);
+        return false;
     }
     if (hook_attach(target, replacement, original) != 0) {
         log_write(SL_LOG_WARN, "unity_ui", "could not hook %s", name);
         return false;
     }
-    if (g_hooked_count < kMaxHooks) {
-        g_hooked_targets[g_hooked_count] = target;
-        g_hooked_originals[g_hooked_count] = original != nullptr ? *original : nullptr;
-        ++g_hooked_count;
+    record_hook(target, original != nullptr ? *original : nullptr);
+    log_write(SL_LOG_INFO, "unity_ui", "hooked %s at %p", name, target);
+    return true;
+}
+
+bool hook_slice_method(const void* method_info, SliceReplacementFn replacement, SliceLifecycleFn* original,
+                       const char* name) {
+    void* target = method_pointer(method_info);
+    if (target == nullptr) {
+        log_write(SL_LOG_WARN, "unity_ui", "%s has no native method pointer", name);
+        return false;
     }
+    if (target_already_hooked(target)) return true;
+    if (g_hooked_count >= kMaxHooks) {
+        log_write(SL_LOG_WARN, "unity_ui", "hook table full; skipping %s", name);
+        return false;
+    }
+    if (hook_attach(target, reinterpret_cast<void*>(replacement),
+                    reinterpret_cast<void**>(original)) != 0) {
+        log_write(SL_LOG_WARN, "unity_ui", "could not hook %s", name);
+        return false;
+    }
+    record_hook(target, reinterpret_cast<void*>(*original));
     log_write(SL_LOG_INFO, "unity_ui", "hooked %s at %p", name, target);
     return true;
 }
@@ -629,18 +692,21 @@ bool install_hooks() {
 
     // The home screen can be any of the main-menu slice variants depending on
     // the player's state (revamp, city, season pass, onboarding, FTUE). Hook
-    // every implementation of ViewFullyShown / OnDestroy in that family; the
-    // shared base implementations dedupe by target address.
+    // every implementation of ViewFullyShown / OnDestroy in that family. Each
+    // hooked target gets its own wrapper/trampoline pair so the original code
+    // always runs with the right class implementation and `this` object.
     const char* shown_classes[] = {"MainMenuSlice", "BaseMainMenuSlice", "MainMenuOnboardingSlice",
                                    "SeasonPassMainMenuSlice"};
     for (const char* class_name : shown_classes) {
         void* klass = find_class(g_game_image, "SYBO.Subway", class_name);
         const void* shown = method(klass, "ViewFullyShown", 0);
-        if (shown == nullptr) continue;
+        if (shown == nullptr || g_view_hook_count >= kMaxSliceHooks) continue;
         char label[64];
         snprintf(label, sizeof(label), "%s.ViewFullyShown", class_name);
-        hook_unique(shown, reinterpret_cast<void*>(&on_main_menu_fully_shown),
-                    reinterpret_cast<void**>(&g_original_view_fully_shown), label);
+        if (hook_slice_method(shown, kViewHookWrappers[g_view_hook_count],
+                              &g_view_originals[g_view_hook_count], label)) {
+            ++g_view_hook_count;
+        }
     }
 
     const char* destroy_classes[] = {"MainMenuSlice", "BaseMainMenuSlice", "MainMenuFTUE_Slice",
@@ -648,14 +714,16 @@ bool install_hooks() {
     for (const char* class_name : destroy_classes) {
         void* klass = find_class(g_game_image, "SYBO.Subway", class_name);
         const void* destroyed = method(klass, "OnDestroy", 0);
-        if (destroyed == nullptr) continue;
+        if (destroyed == nullptr || g_destroy_hook_count >= kMaxSliceHooks) continue;
         char label[64];
         snprintf(label, sizeof(label), "%s.OnDestroy", class_name);
-        hook_unique(destroyed, reinterpret_cast<void*>(&on_main_menu_destroyed),
-                    reinterpret_cast<void**>(&g_original_destroy), label);
+        if (hook_slice_method(destroyed, kDestroyHookWrappers[g_destroy_hook_count],
+                              &g_destroy_originals[g_destroy_hook_count], label)) {
+            ++g_destroy_hook_count;
+        }
     }
 
-    return g_original_view_fully_shown != nullptr && g_original_destroy != nullptr;
+    return g_view_hook_count > 0 && g_destroy_hook_count > 0;
 }
 
 }  // namespace
@@ -664,10 +732,19 @@ void install() {
     if (g_hooked) return;
 
     void* attached_thread = nullptr;
+    bool waited_for_runtime = false;
     for (int attempt = 0; attempt < 300; ++attempt) {
         if (!load_api()) {
             usleep(100000);
             continue;
+        }
+
+        // libil2cpp.so is mapped slightly before Unity finishes calling
+        // il2cpp_init(). Give the runtime a moment to come up, and only attach
+        // the loader thread once the game assemblies have been registered.
+        if (!waited_for_runtime) {
+            waited_for_runtime = true;
+            usleep(750000);
         }
 
         void* domain = g_api.domain_get();
@@ -675,14 +752,24 @@ void install() {
             usleep(100000);
             continue;
         }
+        size_t assembly_count = 0;
+        const void** assemblies = g_api.domain_get_assemblies(domain, &assembly_count);
+        if (assemblies == nullptr || assembly_count == 0) {
+            usleep(100000);
+            continue;
+        }
         if (attached_thread == nullptr) {
             attached_thread = g_api.thread_attach(domain);
+            if (attached_thread == nullptr) {
+                usleep(100000);
+                continue;
+            }
         }
         if (resolve_classes()) break;
         usleep(100000);
     }
 
-    bool ready = resolve_classes();
+    bool ready = g_api_loaded && attached_thread != nullptr && resolve_classes();
     if (ready) ready = install_hooks();
     if (ready) {
         g_hooked = true;
