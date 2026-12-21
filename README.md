@@ -38,38 +38,19 @@ never uploaded.
 The repository ships **no game code or assets**. Use only APKs you legally
 obtained.
 
-> **Status:** the native loader, loader ABI, example mod, bootstrap DEX,
+> **Status:** v0.1.11 rolls back the in-game **MODS** button and panel added in
+> v0.1.6–v0.1.10, which caused crashes on some devices. It restores the
+> v0.1.5 behavior: the native loader, loader ABI, example mod, bootstrap DEX,
 > desktop patcher, forked manager patcher/signing flow, and unit/integration
 > tests build and pass against synthetic APKs and a real Subway Surfers 3.73.1
 > stock APK. The patched game launches on-device after the `resources.arsc`
-> package-name fix in v0.1.5. In v0.1.6 the in-game **MODS** button/panel
-> launched on-device (the button was a custom Android overlay). v0.1.7
-> replaces it with a native Unity button cloned from the game's own bottom
-> bar, visible only on the home screen. v0.1.8 fixes the crash at the end of
-> startup where the shared hook trampoline for the main-menu slice family
-> invoked the wrong slice's `ViewFullyShown`/`OnDestroy`; each hooked slice
-> method now has its own trampoline. v0.1.9 removes the loader thread's
-> `il2cpp_thread_attach` call (attaching during `il2cpp_init()` crashed the
-> game at launch), pins the cloned button with an IL2CPP GC handle, forwards
-> the real `(this, MethodInfo*)` ABI to every hooked original, and logs every
-> stage plus any managed exception to `SurfLoader`/`logcat` so a remaining
-> device-side failure can be pinpointed. v0.1.10 fixes the actual crash in
-> `unity_ui.cpp`: every `il2cpp_runtime_invoke` argument array now holds
-> pointers to argument storage (`&object`, `&string`, `&bool`, ...) instead of
-> passing object pointers directly, which the generated invoker dereferenced
-> as garbage and crashed when the home-screen MODS button was created. It also
-> hardens the vendored Dobby patch path (`mprotect` failure checks and
-> build-error handling) and stops running the game's original click handler
-> for the cloned MODS button. It is built and statically verified and still
-> needs a live-device smoke test.
-> See [Limitations](#limitations-and-caveats) and
+> package-name fix in v0.1.5. No in-game UI is added; imported mods still load
+> from the patched APK and external mod directory. See
+> [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
-> crashes on launch, capture `adb logcat -s SurfLoader` (and
-> `adb logcat -b crash`) plus
-> `data/data/com.kiloo.subwaysurf.surfloader/surfloader/logs/loader.log` so
-> the root cause can be confirmed. Install the new manager, then tap
-> **Install / Update** before launching the patched game so it is repacked
-> with the new loader.
+> crashes on launch, capture `adb logcat -s SurfLoader` and the crash stack
+> trace (and `data/data/com.kiloo.subwaysurf.surfloader/surfloader/loader.log`)
+> so the root cause can be confirmed.
 
 ## Repository layout
 
@@ -77,12 +58,11 @@ obtained.
 SurfLoader/
 ├── native/                 Native loader (libsurfloader.so) + example demo mod
 │   ├── include/surfloader/abi.h   Public mod ABI v1
-│   ├── src/                JNI entry, loader thread, module/pattern/memory APIs,
-│   │                       IL2CPP home-screen UI bridge (unity_ui.cpp)
+│   ├── src/                JNI entry, loader thread, module/pattern/memory APIs
 │   ├── mods/demo_mod.cpp   Explicit example mod (EGL hook off by default)
 │   └── CMakeLists.txt
 ├── third_party/dobby/      Vendored Dobby (ARM64 inline hooking), locally patched for NDK r27
-├── bootstrap/              Java source for the bootstrap ContentProvider + in-game ModsOverlay
+├── bootstrap/              Java source for the manifest bootstrap ContentProvider
 ├── patcher/                Desktop Python patcher (AXML/manifest/zip/zipalign/apksigner)
 ├── manager/                Fork of revenge-mod/revenge-manager (Compose UI) +
 │                           pure-Java patcher/updater modules, in-tree OSL-3.0 LICENSE
@@ -122,26 +102,6 @@ scanning, memory patching, inline hooks). See
 [docs/MODDING.md](docs/MODDING.md). The example `libslmod_demo.so` is not
 shipped by default: its experimental `eglSwapBuffers` hook is compiled out
 unless built with `SURFLOADER_DEMO_HOOK_EGL=ON`.
-
-### In-game Mods button
-
-While the home screen is shown, a **MODS** button is cloned at runtime from
-one of the game's own bottom-bar `SimpleButton`s (the Missions button) and
-relabelled, so it uses the game's real artwork, font, and press animation. It
-is compiled by the native loader's IL2CPP bridge (`native/src/unity_ui.cpp`):
-the main-menu slice lifecycle is hooked, the clone is parented above the
-bottom bar at the top-right, and its click handler is replaced so it opens
-the mods panel instead of the Missions screen. Because the clone is attached
-to the home-screen slice hierarchy, it appears only on the home screen, is
-fixed in place (not draggable), and disappears during gameplay and other
-screens; no game code or assets are shipped in SurfLoader.
-
-Tapping it opens a dark, game-styled dialog listing every mod SurfLoader
-loaded for this process (name, version, author, and whether `init` succeeded).
-The dialog is implemented by the bootstrap DEX
-(`dev.surfloader.bootstrap.ModsOverlay`) and driven through JNI from the
-native bridge; all UI work is marshalled to the Android main thread and every
-failure is caught and logged so it can never crash the game.
 
 Logs go to logcat tag `SurfLoader` and `<data>/surfloader/loader.log`.
 

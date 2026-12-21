@@ -19,10 +19,10 @@ import android.util.Log;
  * or fails to start, the game still launches without the loader instead of
  * crashing the process during provider creation.
  *
- * <p>This class and {@link ModsOverlay} are compiled together into
- * bootstrap.dex and never reference the manager app. Renaming the package in
- * the manifest does not affect these class names; the JNI entry point is
- * matched to {@code Java_dev_surfloader_bootstrap_BootstrapProvider_start}.
+ * <p>This class is deliberately tiny: it is compiled once into bootstrap.dex
+ * and never needs to reference the manager app. Renaming the package in the
+ * manifest does not affect this class name; the JNI entry point is matched to
+ * {@code Java_dev_surfloader_bootstrap_BootstrapProvider_start}.
  */
 public final class BootstrapProvider extends ContentProvider {
     private static final String TAG = "SurfLoader";
