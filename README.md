@@ -38,15 +38,15 @@ never uploaded.
 The repository ships **no game code or assets**. Use only APKs you legally
 obtained.
 
-> **Status:** v0.1.11 rolls back the in-game **MODS** button and panel added in
-> v0.1.6–v0.1.10, which caused crashes on some devices. It restores the
-> v0.1.5 behavior: the native loader, loader ABI, example mod, bootstrap DEX,
-> desktop patcher, forked manager patcher/signing flow, and unit/integration
-> tests build and pass against synthetic APKs and a real Subway Surfers 3.73.1
-> stock APK. The patched game launches on-device after the `resources.arsc`
-> package-name fix in v0.1.5. No in-game UI is added; imported mods still load
-> from the patched APK and external mod directory. See
-> [Limitations](#limitations-and-caveats) and
+> **Status:** v0.1.12 keeps the v0.1.11 rollback (no in-game MODS button or
+> panel) and replaces the manager launcher icon with the official Subway
+> Surfers adaptive icon from a legally obtained stock APK. The native loader,
+> loader ABI, example mod, bootstrap DEX, desktop patcher, forked manager
+> patcher/signing flow, and unit/integration tests build and pass against
+> synthetic APKs and a real Subway Surfers 3.73.1 stock APK. The patched game
+> launches on-device after the `resources.arsc` package-name fix in v0.1.5.
+> No in-game UI is added; imported mods still load from the patched APK and
+> external mod directory. See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
 > crashes on launch, capture `adb logcat -s SurfLoader` and the crash stack
 > trace (and `data/data/com.kiloo.subwaysurf.surfloader/surfloader/loader.log`)
