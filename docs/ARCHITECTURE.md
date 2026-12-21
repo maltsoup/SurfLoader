@@ -41,7 +41,7 @@ Android starts process for com.kiloo.subwaysurf.surfloader
           └─ unity_ui::install(): waits for the IL2CPP runtime and game
                assemblies, then hooks the main-menu slice lifecycle and the
                game's SimpleButton.Clicked to clone the MODS button onto the
-               home screen only
+               home screen only (metadata only; no IL2CPP thread attach)
 ```
 
 The bootstrap provider is inserted as the **first child of `<application>`**,
@@ -165,19 +165,23 @@ Sources are under `native/src/`:
   mods dialog from `showPanel()`. `ui::show_panel()` is called from the Unity
   main thread when the native MODS button is tapped.
 - `unity_ui.cpp` / `unity_ui.h` — thin IL2CPP bridge built on the public
-  `il2cpp_*` exports resolved from the mapped `libil2cpp.so`. It waits briefly
-  for the runtime to initialize and for the game assemblies to register, then
-  hooks the main-menu slice lifecycle (`ViewFullyShown` / `OnDestroy`) and
-  `SimpleButton.Clicked` with Dobby. Every hooked slice class gets its own
-  replacement wrapper and original trampoline, so the original implementation
-  always runs against the correct `this` object. When the home screen is fully
-  shown it finds the game's Missions bottom-bar `SimpleButton` via
-  `Object.FindObjectsOfType`, clones it with `Object.Instantiate`, parents the
-  clone at the top-right above the bottom bar, clears the cloned click
-  delegate, relabels it `MODS`, and intercepts clicks to open the mods dialog.
-  Because the clone lives under the home-screen slice hierarchy it is fixed
-  in place and hidden automatically on other screens. All IL2CPP calls are
-  guarded and logged.
+  `il2cpp_*` exports resolved from the mapped `libil2cpp.so`. The loader thread
+  only resolves metadata (it never attaches to IL2CPP and never invokes
+  managed code; attaching during `il2cpp_init()` crashed the game on launch)
+  and waits for the game assemblies to register. It then hooks the main-menu
+  slice lifecycle (`ViewFullyShown` / `OnDestroy`) and `SimpleButton.Clicked`
+  with Dobby. Every hooked method wrapper forwards the real
+  `(this, const MethodInfo*)` ABI to its own original trampoline, so the
+  original implementation always runs with the right arguments. When the home
+  screen is fully shown, on the game's own main thread, it finds the game's
+  Missions bottom-bar `SimpleButton` via `Object.FindObjectsOfType`, clones it
+  with `Object.Instantiate`, parents the clone at the top-right above the
+  bottom bar, clears the cloned click delegate, relabels it `MODS`, and pins
+  it with an IL2CPP GC handle. Clicks on it are intercepted to open the mods
+  dialog. Because the clone lives under the home-screen slice hierarchy it is
+  fixed in place and hidden automatically on other screens. All IL2CPP calls
+  are guarded and logged, including managed exception text via
+  `il2cpp_format_exception`.
 - `loader.cpp` — loader thread, game-library wait, embedded/external mod scan,
   descriptor validation, init invocation.
 - `api.cpp` / `api.h` — `sl_api` host table exposed to mods.

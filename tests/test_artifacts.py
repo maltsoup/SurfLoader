@@ -50,6 +50,22 @@ class ArtifactTest(unittest.TestCase):
         self.assertNotIn("g_original_view_fully_shown", source)
         self.assertNotIn("g_original_destroy", source)
 
+    def test_loader_thread_never_attaches_to_il2cpp(self):
+        # The loader thread only resolves metadata; attaching it to IL2CPP
+        # while il2cpp_init() is still running on the game's main thread
+        # crashed the game on launch. Managed calls happen on the game's own
+        # main thread from the ViewFullyShown hook instead.
+        source = (
+            DIST_DIR.parent / "native" / "src" / "unity_ui.cpp"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("il2cpp_thread_attach", source)
+        self.assertNotIn("il2cpp_thread_detach", source)
+        self.assertIn("gchandle_new", source)
+        self.assertIn("gchandle_get_target", source)
+        # Hook wrappers must forward the real (self, MethodInfo*) ABI.
+        self.assertIn("void on_view_fully_shown_hook(void* self, const void* method_info)", source)
+        self.assertIn("void on_button_clicked(void* self, const void* method_info)", source)
+
 
 if __name__ == "__main__":
     unittest.main()

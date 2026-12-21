@@ -48,13 +48,18 @@ obtained.
 > bar, visible only on the home screen. v0.1.8 fixes the crash at the end of
 > startup where the shared hook trampoline for the main-menu slice family
 > invoked the wrong slice's `ViewFullyShown`/`OnDestroy`; each hooked slice
-> method now has its own trampoline, and hook installation waits for the
-> IL2CPP runtime and game assemblies to finish initializing. It is built and
-> statically verified and still needs a live-device smoke test.
+> method now has its own trampoline. v0.1.9 removes the loader thread's
+> `il2cpp_thread_attach` call (attaching during `il2cpp_init()` crashed the
+> game at launch), pins the cloned button with an IL2CPP GC handle, forwards
+> the real `(this, MethodInfo*)` ABI to every hooked original, and logs every
+> stage plus any managed exception to `SurfLoader`/`logcat` so a remaining
+> device-side failure can be pinpointed. It is built and statically verified
+> and still needs a live-device smoke test.
 > See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
-> crashes on launch, capture `adb logcat` for `SurfLoader` and the crash
-> stack trace so the root cause can be confirmed.
+> crashes on launch, capture `adb logcat -s SurfLoader` and the crash stack
+> trace (and `data/data/com.kiloo.subwaysurf.surfloader/surfloader/log.txt`)
+> so the root cause can be confirmed.
 
 ## Repository layout
 

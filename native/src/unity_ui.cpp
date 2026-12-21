@@ -63,8 +63,6 @@ struct Api {
     const void* (*class_get_method_from_name)(void*, const char*, int);
     Il2CppObject* (*runtime_invoke)(const void*, void*, void**, Il2CppObject**);
     Il2CppString* (*string_new)(const char*);
-    void* (*thread_attach)(void*);
-    void* (*thread_detach)(void*);
     void* (*class_get_field_from_name)(void*, const char*);
     void (*field_set_value)(void*, void*, void*);
     size_t (*array_length)(Il2CppArray*);
@@ -76,6 +74,12 @@ struct Api {
     const void* (*method_get_param)(const void*, uint32_t);
     bool (*method_is_generic)(const void*);
     int (*type_get_type)(const void*);
+    uint32_t (*gchandle_new)(Il2CppObject*, bool);
+    Il2CppObject* (*gchandle_get_target)(uint32_t);
+    void (*gchandle_free)(uint32_t);
+    void* (*object_get_class)(Il2CppObject*);
+    bool (*class_is_assignable_from)(void*, void*);
+    void (*format_exception)(const void*, char*, int);
 };
 
 Api g_api;
@@ -112,13 +116,20 @@ const void* g_rect_set_size_delta = nullptr;
 const void* g_rect_set_anchored_position = nullptr;
 const void* g_rect_get_size_delta = nullptr;
 
-using ButtonClickedFn = void (*)(void* self);
-using SliceLifecycleFn = void (*)(void* self);
+// IL2CPP generated methods take `(this, const MethodInfo*)` on arm64 (the
+// MethodInfo pointer is passed even for non-generic methods). Every wrapper
+// forwards both registers so the original code always runs exactly as the game
+// called it.
+using HookedMethodFn = void (*)(void* self, const void* method_info);
 
-ButtonClickedFn g_original_clicked = nullptr;
+HookedMethodFn g_original_clicked = nullptr;
 
-Il2CppObject* g_mods_button = nullptr;
+// The cloned button is pinned with a GC handle: it is referenced from native
+// globals only, which a moving or precise GC is not required to scan.
+uint32_t g_mods_handle = 0;
+bool g_mods_handle_valid = false;
 bool g_missing_source_logged = false;
+bool g_creating = false;
 
 constexpr size_t kMaxHooks = 16;
 constexpr size_t kMaxSliceHooks = 8;
@@ -129,8 +140,8 @@ size_t g_hooked_count = 0;
 // Every hooked slice class needs its own original trampoline. Sharing one
 // pointer across the whole MainMenuSlice family would call the wrong class's
 // implementation with the wrong `this` object and crash the game.
-SliceLifecycleFn g_view_originals[kMaxSliceHooks] = {};
-SliceLifecycleFn g_destroy_originals[kMaxSliceHooks] = {};
+HookedMethodFn g_view_originals[kMaxSliceHooks] = {};
+HookedMethodFn g_destroy_originals[kMaxSliceHooks] = {};
 size_t g_view_hook_count = 0;
 size_t g_destroy_hook_count = 0;
 
@@ -176,8 +187,6 @@ bool load_api() {
         symbol("il2cpp_class_get_method_from_name"));
     g_api.runtime_invoke = reinterpret_cast<decltype(g_api.runtime_invoke)>(symbol("il2cpp_runtime_invoke"));
     g_api.string_new = reinterpret_cast<decltype(g_api.string_new)>(symbol("il2cpp_string_new"));
-    g_api.thread_attach = reinterpret_cast<decltype(g_api.thread_attach)>(symbol("il2cpp_thread_attach"));
-    g_api.thread_detach = reinterpret_cast<decltype(g_api.thread_detach)>(symbol("il2cpp_thread_detach"));
     g_api.class_get_field_from_name = reinterpret_cast<decltype(g_api.class_get_field_from_name)>(
         symbol("il2cpp_class_get_field_from_name"));
     g_api.field_set_value = reinterpret_cast<decltype(g_api.field_set_value)>(symbol("il2cpp_field_set_value"));
@@ -194,17 +203,28 @@ bool load_api() {
     g_api.method_is_generic = reinterpret_cast<decltype(g_api.method_is_generic)>(
         symbol("il2cpp_method_is_generic"));
     g_api.type_get_type = reinterpret_cast<decltype(g_api.type_get_type)>(symbol("il2cpp_type_get_type"));
+    g_api.gchandle_new = reinterpret_cast<decltype(g_api.gchandle_new)>(symbol("il2cpp_gchandle_new"));
+    g_api.gchandle_get_target = reinterpret_cast<decltype(g_api.gchandle_get_target)>(
+        symbol("il2cpp_gchandle_get_target"));
+    g_api.gchandle_free = reinterpret_cast<decltype(g_api.gchandle_free)>(symbol("il2cpp_gchandle_free"));
+    g_api.object_get_class = reinterpret_cast<decltype(g_api.object_get_class)>(symbol("il2cpp_object_get_class"));
+    g_api.class_is_assignable_from = reinterpret_cast<decltype(g_api.class_is_assignable_from)>(
+        symbol("il2cpp_class_is_assignable_from"));
+    g_api.format_exception = reinterpret_cast<decltype(g_api.format_exception)>(
+        symbol("il2cpp_format_exception"));
 
     const bool complete = g_api.domain_get != nullptr && g_api.domain_get_assemblies != nullptr &&
                           g_api.assembly_get_image != nullptr && g_api.image_get_name != nullptr &&
                           g_api.class_from_name != nullptr && g_api.class_get_method_from_name != nullptr &&
                           g_api.runtime_invoke != nullptr && g_api.string_new != nullptr &&
-                          g_api.thread_attach != nullptr && g_api.class_get_field_from_name != nullptr &&
-                          g_api.field_set_value != nullptr && g_api.class_get_type != nullptr &&
-                          g_api.type_get_object != nullptr && g_api.class_get_methods != nullptr &&
-                          g_api.method_get_name != nullptr && g_api.method_get_param_count != nullptr &&
-                          g_api.method_get_param != nullptr && g_api.method_is_generic != nullptr &&
-                          g_api.type_get_type != nullptr;
+                          g_api.class_get_field_from_name != nullptr && g_api.field_set_value != nullptr &&
+                          g_api.class_get_type != nullptr && g_api.type_get_object != nullptr &&
+                          g_api.class_get_methods != nullptr && g_api.method_get_name != nullptr &&
+                          g_api.method_get_param_count != nullptr && g_api.method_get_param != nullptr &&
+                          g_api.method_is_generic != nullptr && g_api.type_get_type != nullptr &&
+                          g_api.gchandle_new != nullptr && g_api.gchandle_get_target != nullptr &&
+                          g_api.gchandle_free != nullptr && g_api.object_get_class != nullptr &&
+                          g_api.class_is_assignable_from != nullptr;
     if (!complete) {
         log_write(SL_LOG_ERROR, "unity_ui", "libil2cpp.so is missing required il2cpp_* exports");
         return false;
@@ -331,13 +351,29 @@ bool resolve_classes() {
     return true;
 }
 
+void log_managed_exception(const char* what, Il2CppObject* exception) {
+    char buffer[400];
+    buffer[0] = '\0';
+    if (exception != nullptr && g_api.format_exception != nullptr) {
+        g_api.format_exception(exception, buffer, static_cast<int>(sizeof(buffer)));
+    }
+    for (char* p = buffer; *p != '\0'; ++p) {
+        if (*p == '\n' || *p == '\r') *p = ' ';
+    }
+    if (buffer[0] != '\0') {
+        log_write(SL_LOG_WARN, "unity_ui", "IL2CPP exception while %s: %.300s", what, buffer);
+    } else {
+        log_write(SL_LOG_WARN, "unity_ui", "IL2CPP exception while %s", what);
+    }
+}
+
 bool invoke(const void* method_info, void* object, void** params, Il2CppObject** result,
             const char* what) {
     if (method_info == nullptr) return false;
     Il2CppObject* exception = nullptr;
     Il2CppObject* value = g_api.runtime_invoke(method_info, object, params, &exception);
     if (exception != nullptr) {
-        log_write(SL_LOG_WARN, "unity_ui", "IL2CPP exception while %s", what);
+        log_managed_exception(what, exception);
         if (result != nullptr) *result = nullptr;
         return false;
     }
@@ -366,6 +402,7 @@ std::string object_name(Il2CppObject* object) {
 
 bool set_rect_vector(const void* method_info, Il2CppObject* rect_transform, float x, float y,
                      const char* what) {
+    if (method_info == nullptr) return false;
     Vector2 value{x, y};
     void* params[1] = {&value};
     return invoke(method_info, rect_transform, params, nullptr, what);
@@ -375,6 +412,14 @@ bool read_boxed_vector2(Il2CppObject* boxed, Vector2* out) {
     if (boxed == nullptr || out == nullptr) return false;
     std::memcpy(out, reinterpret_cast<const char*>(boxed) + sizeof(Il2CppObject), sizeof(Vector2));
     return true;
+}
+
+bool is_rect_transform(Il2CppObject* object) {
+    if (object == nullptr || g_rect_transform_class == nullptr) return false;
+    void* klass = g_api.object_get_class != nullptr ? g_api.object_get_class(object) : nullptr;
+    if (klass == nullptr) return false;
+    if (g_api.class_is_assignable_from == nullptr) return true;
+    return g_api.class_is_assignable_from(g_rect_transform_class, klass);
 }
 
 Il2CppObject* find_ancestor_transform(Il2CppObject* start, const char* needle, int max_depth) {
@@ -462,12 +507,27 @@ bool object_alive(Il2CppObject* object) {
                                             sizeof(Il2CppObject)) != 0;
 }
 
-void create_button() {
-    if (g_mods_button != nullptr) {
-        if (object_alive(g_mods_button)) return;
-        g_mods_button = nullptr;
-    }
+Il2CppObject* mods_button() {
+    if (!g_mods_handle_valid || g_api.gchandle_get_target == nullptr) return nullptr;
+    return g_api.gchandle_get_target(g_mods_handle);
+}
 
+void clear_mods_button() {
+    if (g_mods_handle_valid && g_api.gchandle_free != nullptr) {
+        g_api.gchandle_free(g_mods_handle);
+    }
+    g_mods_handle_valid = false;
+    g_mods_handle = 0;
+}
+
+void store_mods_button(Il2CppObject* clone) {
+    clear_mods_button();
+    if (clone == nullptr) return;
+    g_mods_handle = g_api.gchandle_new(clone, true);
+    g_mods_handle_valid = true;
+}
+
+void create_button_impl() {
     Il2CppObject* source = find_source_button();
     if (source == nullptr) {
         if (!g_missing_source_logged) {
@@ -477,6 +537,7 @@ void create_button() {
         }
         return;
     }
+    log_write(SL_LOG_INFO, "unity_ui", "cloning the game's Missions SimpleButton for MODS");
 
     void* instantiate_params[1] = {source};
     Il2CppObject* clone =
@@ -501,6 +562,7 @@ void create_button() {
         log_write(SL_LOG_WARN, "unity_ui", "could not find the bottom-bar container for the MODS button");
         return;
     }
+    const bool clone_rect = is_rect_transform(clone_transform);
 
     // Attach the clone to the top-right corner of the bottom-bar widget so it
     // sits just above the bar (bottom bars are 290 and 288 units tall in the
@@ -519,21 +581,27 @@ void create_button() {
     // about 200 units; it stays right-aligned clear of the centred TapToPlay
     // prompt.
     Vector2 button_size{294.0f, 246.0f};
-    Il2CppObject* boxed_size =
-        invoke_object(g_rect_get_size_delta, source_widget, nullptr, "RectTransform.sizeDelta");
-    Vector2 source_size{0.0f, 0.0f};
-    if (read_boxed_vector2(boxed_size, &source_size) && source_size.x >= 80.0f &&
-        source_size.x <= 2000.0f && source_size.y >= 80.0f && source_size.y <= 2000.0f) {
-        button_size = source_size;
+    if (g_rect_get_size_delta != nullptr && is_rect_transform(source_widget)) {
+        Il2CppObject* boxed_size =
+            invoke_object(g_rect_get_size_delta, source_widget, nullptr, "RectTransform.sizeDelta");
+        Vector2 source_size{0.0f, 0.0f};
+        if (read_boxed_vector2(boxed_size, &source_size) && source_size.x >= 80.0f &&
+            source_size.x <= 2000.0f && source_size.y >= 80.0f && source_size.y <= 2000.0f) {
+            button_size = source_size;
+        }
     }
     float button_scale = 200.0f / button_size.y;
     if (button_scale > 0.85f) button_scale = 0.85f;
     if (button_scale < 0.42f) button_scale = 0.42f;
 
-    set_rect_vector(g_rect_set_size_delta, clone_transform, button_size.x, button_size.y,
-                    "RectTransform.sizeDelta");
-    set_rect_vector(g_rect_set_anchored_position, clone_transform, -28.0f, 12.0f,
-                    "RectTransform.anchoredPosition");
+    if (clone_rect) {
+        set_rect_vector(g_rect_set_size_delta, clone_transform, button_size.x, button_size.y,
+                        "RectTransform.sizeDelta");
+        set_rect_vector(g_rect_set_anchored_position, clone_transform, -28.0f, 12.0f,
+                        "RectTransform.anchoredPosition");
+    } else {
+        log_write(SL_LOG_WARN, "unity_ui", "cloned MODS button has a non-RectTransform transform");
+    }
 
     Vector3 scale{button_scale, button_scale, 1.0f};
     void* scale_params[1] = {&scale};
@@ -569,45 +637,58 @@ void create_button() {
         }
     }
 
-    g_mods_button = clone;
+    store_mods_button(clone);
     log_write(SL_LOG_INFO, "unity_ui",
               "added native MODS button above the main-menu bottom bar (size %.0fx%.0f scale %.2f)",
               button_size.x, button_size.y, button_scale);
 }
 
-void on_button_clicked(void* self) {
-    if (self != nullptr && g_mods_button != nullptr && self == g_mods_button) {
-        if (g_original_clicked != nullptr) g_original_clicked(self);
+void create_button() {
+    if (g_creating) return;
+    Il2CppObject* existing = mods_button();
+    if (existing != nullptr) {
+        if (object_alive(existing)) return;
+        log_write(SL_LOG_INFO, "unity_ui", "previous MODS button is gone; recreating it");
+        clear_mods_button();
+    }
+    g_creating = true;
+    create_button_impl();
+    g_creating = false;
+}
+
+void on_button_clicked(void* self, const void* method_info) {
+    Il2CppObject* button = mods_button();
+    if (self != nullptr && button != nullptr && self == button) {
+        if (g_original_clicked != nullptr) g_original_clicked(self, method_info);
         log_write(SL_LOG_INFO, "unity_ui", "native MODS button tapped");
         ui::show_panel();
         return;
     }
-    if (g_original_clicked != nullptr) g_original_clicked(self);
+    if (g_original_clicked != nullptr) g_original_clicked(self, method_info);
 }
 
 template <size_t Index>
-void on_view_fully_shown_hook(void* self) {
-    SliceLifecycleFn original = g_view_originals[Index];
-    if (original != nullptr) original(self);
+void on_view_fully_shown_hook(void* self, const void* method_info) {
+    HookedMethodFn original = g_view_originals[Index];
+    if (original != nullptr) original(self, method_info);
     create_button();
 }
 
 template <size_t Index>
-void on_destroy_hook(void* self) {
-    SliceLifecycleFn original = g_destroy_originals[Index];
-    if (original != nullptr) original(self);
-    g_mods_button = nullptr;
+void on_destroy_hook(void* self, const void* method_info) {
+    HookedMethodFn original = g_destroy_originals[Index];
+    if (original != nullptr) original(self, method_info);
+    clear_mods_button();
     g_missing_source_logged = false;
 }
 
-using SliceReplacementFn = void (*)(void*);
-const SliceReplacementFn kViewHookWrappers[kMaxSliceHooks] = {
+const HookedMethodFn kViewHookWrappers[kMaxSliceHooks] = {
     &on_view_fully_shown_hook<0>, &on_view_fully_shown_hook<1>,
     &on_view_fully_shown_hook<2>, &on_view_fully_shown_hook<3>,
     &on_view_fully_shown_hook<4>, &on_view_fully_shown_hook<5>,
     &on_view_fully_shown_hook<6>, &on_view_fully_shown_hook<7>,
 };
-const SliceReplacementFn kDestroyHookWrappers[kMaxSliceHooks] = {
+const HookedMethodFn kDestroyHookWrappers[kMaxSliceHooks] = {
     &on_destroy_hook<0>, &on_destroy_hook<1>, &on_destroy_hook<2>, &on_destroy_hook<3>,
     &on_destroy_hook<4>, &on_destroy_hook<5>, &on_destroy_hook<6>, &on_destroy_hook<7>,
 };
@@ -633,7 +714,8 @@ void record_hook(void* target, void* original) {
     }
 }
 
-bool hook_unique(const void* method_info, void* replacement, void** original, const char* name) {
+bool hook_unique(const void* method_info, HookedMethodFn replacement, HookedMethodFn* original,
+                 const char* name) {
     void* target = method_pointer(method_info);
     if (target == nullptr) {
         log_write(SL_LOG_WARN, "unity_ui", "%s has no native method pointer", name);
@@ -642,51 +724,58 @@ bool hook_unique(const void* method_info, void* replacement, void** original, co
     if (target_already_hooked(target)) {
         for (size_t i = 0; i < g_hooked_count; ++i) {
             if (g_hooked_targets[i] == target) {
-                if (original != nullptr) *original = g_hooked_originals[i];
+                if (original != nullptr) *original = reinterpret_cast<HookedMethodFn>(g_hooked_originals[i]);
                 return true;
             }
         }
-        return true;
+        return false;
     }
     if (g_hooked_count >= kMaxHooks) {
         log_write(SL_LOG_WARN, "unity_ui", "hook table full; skipping %s", name);
         return false;
     }
-    if (hook_attach(target, replacement, original) != 0) {
+    void* trampoline = nullptr;
+    if (hook_attach(target, reinterpret_cast<void*>(replacement), &trampoline) != 0 ||
+        trampoline == nullptr) {
         log_write(SL_LOG_WARN, "unity_ui", "could not hook %s", name);
         return false;
     }
-    record_hook(target, original != nullptr ? *original : nullptr);
+    if (original != nullptr) *original = reinterpret_cast<HookedMethodFn>(trampoline);
+    record_hook(target, trampoline);
     log_write(SL_LOG_INFO, "unity_ui", "hooked %s at %p", name, target);
     return true;
 }
 
-bool hook_slice_method(const void* method_info, SliceReplacementFn replacement, SliceLifecycleFn* original,
+bool hook_slice_method(const void* method_info, HookedMethodFn replacement, HookedMethodFn* original,
                        const char* name) {
     void* target = method_pointer(method_info);
     if (target == nullptr) {
         log_write(SL_LOG_WARN, "unity_ui", "%s has no native method pointer", name);
         return false;
     }
-    if (target_already_hooked(target)) return true;
+    // Returning false on an already-hooked target keeps the caller's
+    // wrapper/trampoline slot counter in sync with the hook that actually
+    // owns this target.
+    if (target_already_hooked(target)) return false;
     if (g_hooked_count >= kMaxHooks) {
         log_write(SL_LOG_WARN, "unity_ui", "hook table full; skipping %s", name);
         return false;
     }
-    if (hook_attach(target, reinterpret_cast<void*>(replacement),
-                    reinterpret_cast<void**>(original)) != 0) {
+    void* trampoline = nullptr;
+    if (hook_attach(target, reinterpret_cast<void*>(replacement), &trampoline) != 0 ||
+        trampoline == nullptr) {
         log_write(SL_LOG_WARN, "unity_ui", "could not hook %s", name);
         return false;
     }
-    record_hook(target, reinterpret_cast<void*>(*original));
+    if (original != nullptr) *original = reinterpret_cast<HookedMethodFn>(trampoline);
+    record_hook(target, trampoline);
     log_write(SL_LOG_INFO, "unity_ui", "hooked %s at %p", name, target);
     return true;
 }
 
 bool install_hooks() {
     const void* clicked = method(g_simple_button_class, "Clicked", 0);
-    if (!hook_unique(clicked, reinterpret_cast<void*>(&on_button_clicked),
-                     reinterpret_cast<void**>(&g_original_clicked), "SimpleButton.Clicked")) {
+    if (!hook_unique(clicked, &on_button_clicked, &g_original_clicked, "SimpleButton.Clicked")) {
         return false;
     }
 
@@ -700,7 +789,10 @@ bool install_hooks() {
     for (const char* class_name : shown_classes) {
         void* klass = find_class(g_game_image, "SYBO.Subway", class_name);
         const void* shown = method(klass, "ViewFullyShown", 0);
-        if (shown == nullptr || g_view_hook_count >= kMaxSliceHooks) continue;
+        if (shown == nullptr || g_view_hook_count >= kMaxSliceHooks) {
+            log_write(SL_LOG_WARN, "unity_ui", "%s.ViewFullyShown is unavailable", class_name);
+            continue;
+        }
         char label[64];
         snprintf(label, sizeof(label), "%s.ViewFullyShown", class_name);
         if (hook_slice_method(shown, kViewHookWrappers[g_view_hook_count],
@@ -714,7 +806,10 @@ bool install_hooks() {
     for (const char* class_name : destroy_classes) {
         void* klass = find_class(g_game_image, "SYBO.Subway", class_name);
         const void* destroyed = method(klass, "OnDestroy", 0);
-        if (destroyed == nullptr || g_destroy_hook_count >= kMaxSliceHooks) continue;
+        if (destroyed == nullptr || g_destroy_hook_count >= kMaxSliceHooks) {
+            log_write(SL_LOG_WARN, "unity_ui", "%s.OnDestroy is unavailable", class_name);
+            continue;
+        }
         char label[64];
         snprintf(label, sizeof(label), "%s.OnDestroy", class_name);
         if (hook_slice_method(destroyed, kDestroyHookWrappers[g_destroy_hook_count],
@@ -731,17 +826,17 @@ bool install_hooks() {
 void install() {
     if (g_hooked) return;
 
-    void* attached_thread = nullptr;
     bool waited_for_runtime = false;
-    for (int attempt = 0; attempt < 300; ++attempt) {
+    for (int attempt = 0; attempt < 600; ++attempt) {
         if (!load_api()) {
             usleep(100000);
             continue;
         }
 
         // libil2cpp.so is mapped slightly before Unity finishes calling
-        // il2cpp_init(). Give the runtime a moment to come up, and only attach
-        // the loader thread once the game assemblies have been registered.
+        // il2cpp_init(). Metadata lookups used here need no IL2CPP thread
+        // attachment (the loader thread never invokes managed code); this
+        // thread only waits for the domain and its assemblies to appear.
         if (!waited_for_runtime) {
             waited_for_runtime = true;
             usleep(750000);
@@ -758,30 +853,33 @@ void install() {
             usleep(100000);
             continue;
         }
-        if (attached_thread == nullptr) {
-            attached_thread = g_api.thread_attach(domain);
-            if (attached_thread == nullptr) {
-                usleep(100000);
-                continue;
-            }
-        }
         if (resolve_classes()) break;
         usleep(100000);
     }
 
-    bool ready = g_api_loaded && attached_thread != nullptr && resolve_classes();
-    if (ready) ready = install_hooks();
-    if (ready) {
-        g_hooked = true;
-    } else if (g_object_class == nullptr) {
-        log_write(SL_LOG_WARN, "unity_ui",
-                  "IL2CPP UI classes never became available; native MODS button disabled");
-    } else {
-        log_write(SL_LOG_WARN, "unity_ui", "native MODS button hooks could not be installed");
+    const bool ready_classes = g_api_loaded && resolve_classes();
+    if (!ready_classes) {
+        if (g_object_class == nullptr) {
+            log_write(SL_LOG_WARN, "unity_ui",
+                      "IL2CPP UI classes never became available; native MODS button disabled");
+        } else {
+            log_write(SL_LOG_WARN, "unity_ui",
+                      "one or more Unity/SYBO UI methods could not be resolved; native MODS button disabled");
+        }
+        return;
     }
 
-    if (attached_thread != nullptr && g_api.thread_detach != nullptr) {
-        g_api.thread_detach(attached_thread);
+    // Let the game's main thread finish il2cpp_init() before patching game
+    // code. Hook installation itself only touches metadata and code bytes; the
+    // managed calls (clone, find, label) happen later from the game's own main
+    // thread inside the ViewFullyShown hook, when the runtime is fully up.
+    usleep(1000000);
+
+    if (install_hooks()) {
+        g_hooked = true;
+        log_write(SL_LOG_INFO, "unity_ui", "native MODS button hooks installed");
+    } else {
+        log_write(SL_LOG_WARN, "unity_ui", "native MODS button hooks could not be installed");
     }
 }
 
