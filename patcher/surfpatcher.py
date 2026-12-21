@@ -651,7 +651,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "inspect":
         return cmd_inspect(args)
     if args.command == "version":
-        print("SurfLoader patcher 0.1.9")
+        print("SurfLoader patcher 0.1.10")
         return 0
     parser.print_help()
     return 2

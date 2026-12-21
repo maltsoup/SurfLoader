@@ -177,11 +177,15 @@ Sources are under `native/src/`:
   Missions bottom-bar `SimpleButton` via `Object.FindObjectsOfType`, clones it
   with `Object.Instantiate`, parents the clone at the top-right above the
   bottom bar, clears the cloned click delegate, relabels it `MODS`, and pins
-  it with an IL2CPP GC handle. Clicks on it are intercepted to open the mods
-  dialog. Because the clone lives under the home-screen slice hierarchy it is
-  fixed in place and hidden automatically on other screens. All IL2CPP calls
-  are guarded and logged, including managed exception text via
-  `il2cpp_format_exception`.
+  it with an IL2CPP GC handle. Every `il2cpp_runtime_invoke` argument array
+  holds pointers to argument storage (`&object`, `&string`, `&bool`, `&value`)
+  because the generated invoker dereferences each slot; passing object
+  pointers directly made the invoker read garbage and crashed in v0.1.7–v0.1.9.
+  Clicks on the cloned button are intercepted before the game's original
+  handler and open the mods dialog. Because the clone lives under the
+  home-screen slice hierarchy it is fixed in place and hidden automatically on
+  other screens. All IL2CPP calls are guarded and logged, including managed
+  exception text via `il2cpp_format_exception`.
 - `loader.cpp` — loader thread, game-library wait, embedded/external mod scan,
   descriptor validation, init invocation.
 - `api.cpp` / `api.h` — `sl_api` host table exposed to mods.

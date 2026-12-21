@@ -51,11 +51,17 @@ PUBLIC inline int DobbyHook(void *address, void *fake_func, void **out_origin_fu
 
   auto routing = new InlineHookRouting(entry, (addr_t)fake_func);
   routing->BuildRouting();
+
+  if (routing->error) {
+    ERROR_LOG("build routing error.");
+    return -1;
+  }
+
   routing->Active();
   entry->routing = routing;
 
   if (routing->error) {
-    ERROR_LOG("build routing error.");
+    ERROR_LOG("active routing error.");
     return -1;
   }
 

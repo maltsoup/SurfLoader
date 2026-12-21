@@ -53,13 +53,23 @@ obtained.
 > game at launch), pins the cloned button with an IL2CPP GC handle, forwards
 > the real `(this, MethodInfo*)` ABI to every hooked original, and logs every
 > stage plus any managed exception to `SurfLoader`/`logcat` so a remaining
-> device-side failure can be pinpointed. It is built and statically verified
-> and still needs a live-device smoke test.
+> device-side failure can be pinpointed. v0.1.10 fixes the actual crash in
+> `unity_ui.cpp`: every `il2cpp_runtime_invoke` argument array now holds
+> pointers to argument storage (`&object`, `&string`, `&bool`, ...) instead of
+> passing object pointers directly, which the generated invoker dereferenced
+> as garbage and crashed when the home-screen MODS button was created. It also
+> hardens the vendored Dobby patch path (`mprotect` failure checks and
+> build-error handling) and stops running the game's original click handler
+> for the cloned MODS button. It is built and statically verified and still
+> needs a live-device smoke test.
 > See [Limitations](#limitations-and-caveats) and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). If the patched game still
-> crashes on launch, capture `adb logcat -s SurfLoader` and the crash stack
-> trace (and `data/data/com.kiloo.subwaysurf.surfloader/surfloader/log.txt`)
-> so the root cause can be confirmed.
+> crashes on launch, capture `adb logcat -s SurfLoader` (and
+> `adb logcat -b crash`) plus
+> `data/data/com.kiloo.subwaysurf.surfloader/surfloader/logs/loader.log` so
+> the root cause can be confirmed. Install the new manager, then tap
+> **Install / Update** before launching the patched game so it is repacked
+> with the new loader.
 
 ## Repository layout
 

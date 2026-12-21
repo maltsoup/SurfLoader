@@ -68,7 +68,7 @@ int hook_attach(void* target, void* replacement, void** original) {
     void** output = original != nullptr ? original : &local_trampoline;
     const int rc = DobbyHook(target, replacement, output);
     if (rc != 0) {
-        log_write(SL_LOG_ERROR, "hook", "DobbyHook(%p) failed: %d", target, rc);
+        log_write(SL_LOG_ERROR, "hook", "DobbyHook(%p) failed: %d (errno=%d)", target, rc, errno);
         return -1;
     }
     // Dobby returns a negative error code or 0 depending on version. Verify a

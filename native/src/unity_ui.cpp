@@ -442,8 +442,12 @@ Il2CppObject* find_source_button() {
 
     Il2CppObject* fallback = nullptr;
     for (int pass = 0; pass < 2 && fallback == nullptr; ++pass) {
+        Il2CppObject* type_arg = type_object;
         bool include_inactive = pass == 1;
-        void* params[2] = {type_object, &include_inactive};
+        // il2cpp_runtime_invoke takes an array of pointers to argument storage:
+        // even reference arguments are passed as &object, never the object
+        // pointer itself (the generated invoker dereferences each slot).
+        void* params[2] = {&type_arg, &include_inactive};
         Il2CppObject* array_object =
             invoke_object(g_find_objects_of_type, nullptr, params, "Object.FindObjectsOfType");
         if (array_object == nullptr) continue;
@@ -499,7 +503,8 @@ bool set_bool_field(Il2CppObject* object, const char* field_name, bool value) {
 bool object_alive(Il2CppObject* object) {
     if (object == nullptr) return false;
     if (g_object_is_alive == nullptr) return true;
-    void* params[1] = {object};
+    Il2CppObject* object_arg = object;
+    void* params[1] = {&object_arg};
     Il2CppObject* boxed =
         invoke_object(g_object_is_alive, nullptr, params, "Object.IsNativeObjectAlive");
     if (boxed == nullptr) return true;
@@ -539,7 +544,8 @@ void create_button_impl() {
     }
     log_write(SL_LOG_INFO, "unity_ui", "cloning the game's Missions SimpleButton for MODS");
 
-    void* instantiate_params[1] = {source};
+    Il2CppObject* source_arg = source;
+    void* instantiate_params[1] = {&source_arg};
     Il2CppObject* clone =
         invoke_object(g_instantiate, nullptr, instantiate_params, "Object.Instantiate(SimpleButton)");
     if (clone == nullptr) {
@@ -563,17 +569,21 @@ void create_button_impl() {
         return;
     }
     const bool clone_rect = is_rect_transform(clone_transform);
+    log_write(SL_LOG_INFO, "unity_ui", "cloned SimpleButton; parenting it to the bottom bar");
 
     // Attach the clone to the top-right corner of the bottom-bar widget so it
     // sits just above the bar (bottom bars are 290 and 288 units tall in the
     // two live main-menu layouts) and slides away with the home screen.
+    Il2CppObject* container_arg = container;
     bool world_position_stays = false;
-    void* parent_params[2] = {container, &world_position_stays};
+    void* parent_params[2] = {&container_arg, &world_position_stays};
     invoke(g_transform_set_parent, clone_transform, parent_params, nullptr, "Transform.SetParent");
 
-    set_rect_vector(g_rect_set_anchor_min, clone_transform, 1.0f, 1.0f, "RectTransform.anchorMin");
-    set_rect_vector(g_rect_set_anchor_max, clone_transform, 1.0f, 1.0f, "RectTransform.anchorMax");
-    set_rect_vector(g_rect_set_pivot, clone_transform, 1.0f, 0.0f, "RectTransform.pivot");
+    if (clone_rect) {
+        set_rect_vector(g_rect_set_anchor_min, clone_transform, 1.0f, 1.0f, "RectTransform.anchorMin");
+        set_rect_vector(g_rect_set_anchor_max, clone_transform, 1.0f, 1.0f, "RectTransform.anchorMax");
+        set_rect_vector(g_rect_set_pivot, clone_transform, 1.0f, 0.0f, "RectTransform.pivot");
+    }
 
     // Keep the game's original button art and proportions. The two live
     // main-menu variants use different bottom-button sizes (294x246 and
@@ -620,9 +630,11 @@ void create_button_impl() {
 
     Il2CppString* label = g_api.string_new("MODS");
     if (label != nullptr) {
-        void* label_params[1] = {label};
+        Il2CppObject* label_arg = reinterpret_cast<Il2CppObject*>(label);
+        void* label_params[1] = {&label_arg};
         invoke(g_simple_button_set_label, clone, label_params, nullptr, "SimpleButton.SetLabel");
     }
+    log_write(SL_LOG_INFO, "unity_ui", "relabelled the cloned button as MODS");
 
     Il2CppObject* clone_object = component_game_object(clone);
     if (clone_object != nullptr) {
@@ -632,7 +644,8 @@ void create_button_impl() {
 
         Il2CppString* name = g_api.string_new("SurfLoaderModsButton");
         if (name != nullptr) {
-            void* name_params[1] = {name};
+            Il2CppObject* name_arg = reinterpret_cast<Il2CppObject*>(name);
+            void* name_params[1] = {&name_arg};
             invoke(g_object_set_name, clone_object, name_params, nullptr, "Object.set_name");
         }
     }
@@ -659,7 +672,8 @@ void create_button() {
 void on_button_clicked(void* self, const void* method_info) {
     Il2CppObject* button = mods_button();
     if (self != nullptr && button != nullptr && self == button) {
-        if (g_original_clicked != nullptr) g_original_clicked(self, method_info);
+        // The clone is a plain SimpleButton with no game-side delegate; do not
+        // run the original (Missions) click path for it. Just open our panel.
         log_write(SL_LOG_INFO, "unity_ui", "native MODS button tapped");
         ui::show_panel();
         return;

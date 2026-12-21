@@ -66,6 +66,47 @@ class ArtifactTest(unittest.TestCase):
         self.assertIn("void on_view_fully_shown_hook(void* self, const void* method_info)", source)
         self.assertIn("void on_button_clicked(void* self, const void* method_info)", source)
 
+    def test_runtime_invoke_arguments_are_pointers_to_storage(self):
+        # il2cpp_runtime_invoke expects an array of pointers to argument
+        # storage; the generated invoker dereferences each slot. Passing a
+        # reference argument (object/string) directly crashed in the invoker.
+        source = (
+            DIST_DIR.parent / "native" / "src" / "unity_ui.cpp"
+        ).read_text(encoding="utf-8")
+        for snippet in (
+            "void* params[2] = {&type_arg, &include_inactive};",
+            "void* instantiate_params[1] = {&source_arg};",
+            "void* params[1] = {&object_arg};",
+            "void* parent_params[2] = {&container_arg, &world_position_stays};",
+            "void* label_params[1] = {&label_arg};",
+            "void* name_params[1] = {&name_arg};",
+        ):
+            self.assertIn(snippet, source)
+        for broken in (
+            "void* params[2] = {type_object, &include_inactive};",
+            "void* instantiate_params[1] = {source};",
+            "void* params[1] = {object};",
+            "void* parent_params[2] = {container, &world_position_stays};",
+            "void* label_params[1] = {label};",
+            "void* name_params[1] = {name};",
+        ):
+            self.assertNotIn(broken, source)
+
+    def test_dobby_patch_checks_mprotect_and_build_errors(self):
+        root = DIST_DIR.parent
+        code_patch = (
+            root / "third_party" / "dobby" / "source" / "Backend" / "UserMode"
+            / "ExecMemory" / "code-patch-tool-posix.cc"
+        ).read_text(encoding="utf-8")
+        self.assertIn("if (mprotect((void *)patch_page, patch_length, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)", code_patch)
+        self.assertIn("size_t patch_length = (size_t)(patch_end_page - patch_page) + (size_t)page_size;", code_patch)
+        routing = (
+            root / "third_party" / "dobby" / "source" / "InterceptRouting" / "InlineHookRouting.h"
+        ).read_text(encoding="utf-8")
+        build_check = routing.index("if (routing->error) {")
+        active_call = routing.index("routing->Active();")
+        self.assertLess(build_check, active_call)
+
 
 if __name__ == "__main__":
     unittest.main()
